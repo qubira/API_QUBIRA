@@ -13,6 +13,7 @@
    salen del NIVEL, no del nombre: un cargo nuevo funciona sin tocar código.
    ============================================================ */
 const { pool } = require('../db');
+const { decrypt } = require('./crypto');
 const { canonArea, etiquetaArea, listarAreas } = require('./employeeArea');
 
 const NIVELES = [
@@ -270,7 +271,7 @@ async function infoCargo(username) {
     nivel: nivel || null,
     nombre: r.primer_nombre?.trim() || r.nombre?.trim().split(/\s+/)[0],
     apellido: r.primer_apellido?.trim() || apellido,
-    segundoApellido: r.segundo_apellido?.trim() || (!r.primer_apellido?.trim() ? segundoApellido : null),
+    segundoApellido: decrypt(r.segundo_apellido)?.trim() || (!r.primer_apellido?.trim() ? segundoApellido : null),
   };
 }
 
