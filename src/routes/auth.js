@@ -942,7 +942,16 @@ router.get('/me', requireAuth, async (req, res) => {
   ]);
   // auth_method = 'passkey' → el hub no pide el 2FA para entrar a los módulos
   const auth_method = ses.rows[0]?.metodo || 'password';
-  return res.json({ ok: true, user: { ...req.user, cargo, authorized_modules, nivel_cargo: info?.nivel || null, subcargo: info?.subcargo || null, auth_method } });
+  const [nombre] = (req.user.nombre || '').trim().split(/\s+/);
+  const [apellido, segundoApellido] = (req.user.apellidos || '').trim().split(/\s+/);
+  const perfilModulo = {
+    nombre: info?.nombre || nombre,
+    apellido: info?.apellido || apellido,
+    segundoApellido: info?.apellido ? info.segundoApellido || null : segundoApellido || null,
+    puesto: info?.subcargo || null,
+    area: info?.areaTrabajo || null,
+  };
+  return res.json({ ok: true, user: { ...req.user, cargo, authorized_modules, nivel_cargo: info?.nivel || null, subcargo: info?.subcargo || null, auth_method, perfilModulo } });
 });
 
 module.exports = router;

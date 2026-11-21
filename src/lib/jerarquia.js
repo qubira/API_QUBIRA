@@ -251,7 +251,8 @@ async function infoCargo(username) {
   if (!username) return null;
   try { await asegurarJerarquia(); } catch { /* sin tabla rrhh todavía */ }
   const { rows } = await pool.query(`
-    SELECT a.nombre AS area, c.nombre AS cargo, c.nivel AS nivel, s.nombre AS subcargo, s.nivel AS nivel_sub
+    SELECT a.nombre AS area, c.nombre AS cargo, c.nivel AS nivel, s.nombre AS subcargo, s.nivel AS nivel_sub,
+      e.primer_nombre, e.primer_apellido, e.segundo_apellido, e.nombre, e.apellido
     FROM rrhh.empleados e
     LEFT JOIN rrhh.catalogos a ON a.id = e.area_trabajo_id
     LEFT JOIN rrhh.catalogos c ON c.id = e.cargo_id
@@ -260,7 +261,17 @@ async function infoCargo(username) {
   if (!rows.length) return null;
   const r = rows[0];
   const nivel = r.nivel || r.nivel_sub || nivelDeNombre(r.cargo);
-  return { area: canonArea(r.area), cargo: r.cargo ? r.cargo.trim().toUpperCase() : null, subcargo: r.subcargo || null, nivel: nivel || null };
+  const [apellido, segundoApellido] = (r.apellido || '').trim().split(/\s+/);
+  return {
+    area: canonArea(r.area),
+    areaTrabajo: r.area,
+    cargo: r.cargo ? r.cargo.trim().toUpperCase() : null,
+    subcargo: r.subcargo || null,
+    nivel: nivel || null,
+    nombre: r.primer_nombre?.trim() || r.nombre?.trim().split(/\s+/)[0],
+    apellido: r.primer_apellido?.trim() || apellido,
+    segundoApellido: r.segundo_apellido?.trim() || (!r.primer_apellido?.trim() ? segundoApellido : null),
+  };
 }
 
 /* Si el empleado elige un sub-cargo, su cargo principal es el padre de ese sub-cargo */
