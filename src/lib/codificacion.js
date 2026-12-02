@@ -312,7 +312,7 @@ async function siglasUsadas() {
 
 /* Pasos de la ruta de un tipo para un documento concreto */
 // Tipos en los que quien crea puede elegir las áreas que revisan
-const TIPOS_CON_REVISORES = ['INF', 'PLN'];
+const TIPOS_CON_REVISORES = ['INF', 'PLN', 'MEM', 'ACT'];
 
 function rutaPara(tipo, doc) {
   /* Ruta elegida al crear: cada área revisora revisa (N5+) en el orden indicado y al final

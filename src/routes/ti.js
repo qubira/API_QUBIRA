@@ -2184,10 +2184,27 @@ router.delete('/calidad/actas/:id', async (req, res) => {
 });
 
 /* ============================================================
-   INFORMES DE ESTADO DEL PROYECTO (OTI-INF)
-   Formato código: OTI-INF-{YYYY}-{NNN}  |  Área emisora: OTI
-   Revisores: N5+ OTI, N3+ OTI  |  Opción elevar: ADG
+   DOCUMENTACIÓN (antes «Informes de Estado del Proyecto»)
+   Documentos que emite la Alta Dirección (ADG) o la Gerencia General (GG):
+   INF, CTR, CST, ACT, MEM, SOL, PLN, CLG (DOCUMENTO) y PRF, FMT (VERSIONADO).
+   - El código lleva la sigla del área que emite (ADG-INF-2026-001, GG-MEM-2026-003…)
+     y lo asigna el servidor al EMITIR, con el correlativo atómico del
+     registro central (CODIFICACION.md). El borrador no tiene código.
+   - El proyecto es opcional: hay documentos de planes o estrategia interna.
+   - Derivación: las áreas participantes de INF, PLN, MEM y ACT revisan en
+     orden en la ruta central; SOL va al área destino; los demás tipos siguen
+     la ruta por defecto de su tipo.
+   - Lo emitido no se edita salvo que esté OBSERVADO (vuelve a quien lo creó).
+   La tabla conserva su nombre (ti.informes_estado) para no romper datos ni enlaces.
    ============================================================ */
+
+const C = require('../lib/codificacion');
+const TIPOS_DOCUMENTACION = ['INF', 'CTR', 'CST', 'ACT', 'MEM', 'SOL', 'PLN', 'CLG', 'PRF', 'FMT'];
+const TIPOS_DERIVABLES = ['INF', 'PLN', 'MEM', 'ACT'];
+const PLANTILLAS = ['estado_proyecto', 'general'];
+const CLASIFICACIONES = ['Pública', 'Uso interno', 'Confidencial', 'Restringida']; // ISO/IEC 27001 (A.5.12)
+const ESTADOS_EDITABLES_CENTRAL = ['OBSERVADO'];
+const textoLimpio = (v, max = 300) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 
 let _informesListo = null;
 function ensureInformes() {
@@ -2195,11 +2212,11 @@ function ensureInformes() {
     _informesListo = pool.query(`
       CREATE TABLE IF NOT EXISTS ti.informes_estado (
         id TEXT PRIMARY KEY,
-        codigo TEXT UNIQUE NOT NULL,
-        area TEXT NOT NULL DEFAULT 'OTI',
+        codigo TEXT UNIQUE,
+        area TEXT NOT NULL DEFAULT 'ADG',
         tipo_doc TEXT NOT NULL DEFAULT 'INF',
-        anio INTEGER NOT NULL,
-        numero INTEGER NOT NULL,
+        anio INTEGER,
+        numero INTEGER,
         detalle TEXT NOT NULL DEFAULT 'Estado de Proyecto',
         project_id TEXT REFERENCES ti.projects(id) ON DELETE SET NULL,
         titulo TEXT NOT NULL,
@@ -2221,6 +2238,17 @@ function ensureInformes() {
       CREATE INDEX IF NOT EXISTS informes_estado_estado_idx ON ti.informes_estado(estado);
       CREATE INDEX IF NOT EXISTS informes_estado_anio_idx ON ti.informes_estado(anio, numero);
       ALTER TABLE ti.informes_estado ADD COLUMN IF NOT EXISTS siguiente_figura INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE ti.informes_estado ALTER COLUMN codigo DROP NOT NULL;
+      ALTER TABLE ti.informes_estado ALTER COLUMN anio DROP NOT NULL;
+      ALTER TABLE ti.informes_estado ALTER COLUMN numero DROP NOT NULL;
+      ALTER TABLE ti.informes_estado ADD COLUMN IF NOT EXISTS plantilla TEXT NOT NULL DEFAULT 'estado_proyecto';
+      ALTER TABLE ti.informes_estado ADD COLUMN IF NOT EXISTS doc_id BIGINT;
+      ALTER TABLE ti.informes_estado ADD COLUMN IF NOT EXISTS area_destino TEXT;
+      ALTER TABLE ti.informes_estado ADD COLUMN IF NOT EXISTS elevar_adg BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE ti.informes_estado ADD COLUMN IF NOT EXISTS referencia TEXT;
+      ALTER TABLE ti.informes_estado ADD COLUMN IF NOT EXISTS clasificacion TEXT NOT NULL DEFAULT 'Uso interno';
+      ALTER TABLE ti.informes_estado ADD COLUMN IF NOT EXISTS creado_por_usuario TEXT;
+      CREATE INDEX IF NOT EXISTS informes_estado_tipo_idx ON ti.informes_estado(tipo_doc);
       CREATE TABLE IF NOT EXISTS ti.informe_figuras (
         informe_id TEXT NOT NULL REFERENCES ti.informes_estado(id) ON DELETE CASCADE,
         numero INTEGER NOT NULL,
@@ -2233,6 +2261,46 @@ function ensureInformes() {
     `).catch(e => { _informesListo = null; throw e; });
   }
   return _informesListo;
+}
+
+/* Área que emite: ADG (o superadministrador / Presidente) → ADG; personal de GG → GG. */
+async function areaEmisora(req) {
+  const quien = await C.quienEs(req.user);
+  if (quien.esADG) return { quien, area: 'ADG' };
+  if (quien.sigla === 'GG') return { quien, area: 'GG' };
+  return { quien, area: null };
+}
+
+/* Fila con el estado del registro central */
+async function leerDocumento(id, cli = pool) {
+  await C.asegurarCodificacion();
+  const { rows } = await cli.query(`
+    SELECT i.*, p.name AS project_name, p.code AS project_code, p.client AS project_client,
+           p.company_logo AS project_logo, p.description AS project_description,
+           p.website_url AS project_url, p.project_type, p.status AS project_status,
+           e.nombre AS elaborado_nombre, ap.nombre AS aprobado_nombre,
+           d.estado AS doc_estado, d.codigo AS doc_codigo, d.motivo_anulacion, d.reemplazado_por
+    FROM ti.informes_estado i
+    LEFT JOIN ti.projects p ON p.id = i.project_id
+    LEFT JOIN public.usuarios e ON e.id = i.elaborado_por
+    LEFT JOIN public.usuarios ap ON ap.id = i.aprobado_por
+    LEFT JOIN doc.documentos d ON d.id = i.doc_id
+    WHERE i.id=$1`, [id]);
+  return rows[0] || null;
+}
+
+/* ¿Se puede editar el contenido? Borrador sin emitir, documento observado o documento antiguo sin registro central. */
+function editable(inf) {
+  if (!inf) return false;
+  if (!inf.doc_id) return true;
+  return ESTADOS_EDITABLES_CENTRAL.includes(inf.doc_estado);
+}
+async function exigirEditable(req, res) {
+  await ensureInformes();
+  const inf = await leerDocumento(req.params.id);
+  if (!inf) { res.status(404).json({ error: 'Documento no encontrado' }); return null; }
+  if (!editable(inf)) { res.status(409).json({ error: 'El documento ya fue emitido y está en su ruta o aprobado: no se edita. Si cambia, anúlalo y emite uno nuevo.' }); return null; }
+  return inf;
 }
 
 const subirFigura = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } }).single('imagen');
@@ -2263,7 +2331,7 @@ router.post('/informes-estado/:id/figuras', (req, res) => {
     const seccion = typeof req.body?.seccion === 'string' ? req.body.seccion.trim().slice(0, 120) : '';
     if (!mime || !leyenda) return res.status(400).json({ error: 'Se requiere una imagen PNG, JPEG o WebP y su leyenda.' });
     try {
-      await ensureInformes();
+      if (!(await exigirEditable(req, res))) return;
       const { rows } = await pool.query(`
         WITH figura AS (
           UPDATE ti.informes_estado SET siguiente_figura=siguiente_figura+1 WHERE id=$1
@@ -2272,7 +2340,7 @@ router.post('/informes-estado/:id/figuras', (req, res) => {
         INSERT INTO ti.informe_figuras (informe_id, numero, leyenda, mime, contenido, seccion)
         SELECT id, numero, $2, $3, $4, $5 FROM figura RETURNING numero, leyenda, seccion
       `, [req.params.id, leyenda, mime, buffer, seccion]);
-      if (!rows.length) return res.status(404).json({ error: 'Informe no encontrado' });
+      if (!rows.length) return res.status(404).json({ error: 'Documento no encontrado' });
       res.status(201).json(rows[0]);
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -2295,7 +2363,7 @@ router.patch('/informes-estado/:id/figuras/:numero', async (req, res) => {
   const seccion = typeof req.body?.seccion === 'string' ? req.body.seccion.trim().slice(0, 120) : null;
   if (!leyenda) return res.status(400).json({ error: 'Escribe una leyenda para la figura.' });
   try {
-    await ensureInformes();
+    if (!(await exigirEditable(req, res))) return;
     const { rows } = await pool.query(
       'UPDATE ti.informe_figuras SET leyenda=$3, seccion=COALESCE($4,seccion) WHERE informe_id=$1 AND numero::text=$2 RETURNING numero, leyenda, seccion',
       [req.params.id, req.params.numero, leyenda, seccion]
@@ -2307,41 +2375,37 @@ router.patch('/informes-estado/:id/figuras/:numero', async (req, res) => {
 
 router.delete('/informes-estado/:id/figuras/:numero', async (req, res) => {
   try {
-    await ensureInformes();
+    if (!(await exigirEditable(req, res))) return;
     await pool.query('DELETE FROM ti.informe_figuras WHERE informe_id=$1 AND numero::text=$2', [req.params.id, req.params.numero]);
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* Generar código atómico OTI-INF-{YYYY}-{NNN} (correlativo anual) */
-async function generarCodigoInforme() {
-  // Año de Lima (UTC-5)
-  const anio = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Lima' })).getFullYear();
-  const { rows } = await pool.query(
-    `SELECT COALESCE(MAX(numero), 0) + 1 AS siguiente FROM ti.informes_estado WHERE area='OTI' AND tipo_doc='INF' AND anio=$1`,
-    [anio]
-  );
-  const numero = rows[0].siguiente;
-  const codigo = `OTI-INF-${anio}-${String(numero).padStart(3, '0')}`;
-  return { codigo, anio, numero };
-}
-
-/* GET /informes-estado — listar todos */
+/* GET /informes-estado — listar (filtros: project_id, estado, tipo) */
 router.get('/informes-estado', async (req, res) => {
   try {
     await ensureInformes();
-    const { project_id, estado } = req.query;
+    await C.asegurarCodificacion();
+    const { project_id, estado, tipo } = req.query;
     let where = 'WHERE 1=1'; const params = [];
     if (project_id) { params.push(project_id); where += ` AND i.project_id=$${params.length}`; }
-    if (estado) { params.push(estado); where += ` AND i.estado=$${params.length}`; }
+    if (estado) { params.push(estado); where += ` AND COALESCE(d.estado, i.estado)=$${params.length}`; }
+    if (tipo) { params.push(String(tipo).toUpperCase()); where += ` AND i.tipo_doc=$${params.length}`; }
     const { rows } = await pool.query(`
-      SELECT i.*, p.name AS project_name, p.code AS project_code, p.client AS project_client,
+      SELECT i.id, i.codigo, i.area, i.tipo_doc, i.detalle, i.plantilla, i.project_id, i.titulo, i.estado, i.version,
+             i.fecha_emision, i.fecha_limite, i.created_at, i.updated_at, i.doc_id, i.area_destino, i.clasificacion,
+             i.referencia, i.creado_por_usuario, i.datos->'areas_participantes' AS areas_participantes,
+             p.name AS project_name, p.code AS project_code, p.client AS project_client,
              p.company_logo AS project_logo,
-             e.nombre AS elaborado_nombre, ap.nombre AS aprobado_nombre
+             e.nombre AS elaborado_nombre, ap.nombre AS aprobado_nombre,
+             d.estado AS doc_estado,
+             (SELECT json_build_object('area', r.area, 'accion', r.accion) FROM doc.ruta r
+               WHERE r.documento_id = d.id AND r.planificado AND r.fecha IS NULL ORDER BY r.ronda DESC, r.orden LIMIT 1) AS pendiente
       FROM ti.informes_estado i
       LEFT JOIN ti.projects p ON p.id = i.project_id
       LEFT JOIN public.usuarios e ON e.id = i.elaborado_por
       LEFT JOIN public.usuarios ap ON ap.id = i.aprobado_por
+      LEFT JOIN doc.documentos d ON d.id = i.doc_id
       ${where}
       ORDER BY i.created_at DESC
     `, params);
@@ -2349,97 +2413,185 @@ router.get('/informes-estado', async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* GET /informes-estado/:id — detalle */
+/* GET /informes-estado/:id — detalle, con la ruta del registro central */
 router.get('/informes-estado/:id', async (req, res) => {
   try {
     await ensureInformes();
-    const { rows } = await pool.query(`
-      SELECT i.*, p.name AS project_name, p.code AS project_code, p.client AS project_client,
-             p.company_logo AS project_logo, p.description AS project_description,
-             p.website_url AS project_url, p.project_type, p.status AS project_status,
-             e.nombre AS elaborado_nombre, ap.nombre AS aprobado_nombre
-      FROM ti.informes_estado i
-      LEFT JOIN ti.projects p ON p.id = i.project_id
-      LEFT JOIN public.usuarios e ON e.id = i.elaborado_por
-      LEFT JOIN public.usuarios ap ON ap.id = i.aprobado_por
-      WHERE i.id=$1
-    `, [req.params.id]);
-    if (!rows.length) return res.status(404).json({ error: 'Informe no encontrado' });
-    res.json(rows[0]);
+    await C.asegurarCodificacion();
+    const inf = await leerDocumento(req.params.id);
+    if (!inf) return res.status(404).json({ error: 'Documento no encontrado' });
+    let ruta = [];
+    if (inf.doc_id) {
+      ({ rows: ruta } = await pool.query('SELECT * FROM doc.ruta WHERE documento_id = $1 ORDER BY ronda, orden, id', [inf.doc_id]));
+    }
+    const { area } = await areaEmisora(req);
+    res.json({ ...inf, ruta, editable: editable(inf), puede_emitir: !!area, usuario_actual: req.user.username });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* POST /informes-estado — crear */
+/* POST /informes-estado — crear un BORRADOR (sin código) */
 router.post('/informes-estado', async (req, res) => {
   try {
-    if (!(await requireArea(req, res, 'ADG'))) return;
     await ensureInformes();
-    const { project_id, titulo, fecha_limite, detalle = 'Estado de Proyecto', datos = {} } = req.body;
+    const { area } = await areaEmisora(req);
+    if (!area) return res.status(403).json({ error: 'Solo la Alta Dirección (ADG) o la Gerencia General (GG) emiten documentos desde aquí' });
+    const b = req.body || {};
+    const tipo = String(b.tipo_doc || 'INF').trim().toUpperCase();
+    if (!TIPOS_DOCUMENTACION.includes(tipo)) return res.status(400).json({ error: 'Elige un tipo de documento válido' });
+    const titulo = textoLimpio(b.titulo, 300);
     if (!titulo) return res.status(400).json({ error: 'El título es requerido' });
+    const plantilla = tipo === 'INF' && b.plantilla === 'estado_proyecto' ? 'estado_proyecto' : 'general';
+    if (plantilla === 'estado_proyecto' && !b.project_id) return res.status(400).json({ error: 'El informe de estado de proyecto necesita un proyecto vinculado' });
+    const clasificacion = CLASIFICACIONES.includes(b.clasificacion) ? b.clasificacion : 'Uso interno';
+    const destino = textoLimpio(b.area_destino, 5);
     const id = uid();
-    const { codigo, anio, numero } = await generarCodigoInforme();
     await pool.query(`
       INSERT INTO ti.informes_estado
-        (id, codigo, area, tipo_doc, anio, numero, detalle, project_id, titulo, estado, version, fecha_limite, elaborado_por, datos)
-      VALUES ($1,$2,'OTI','INF',$3,$4,$5,$6,$7,'borrador','1.0',$8,$9,$10::jsonb)
-    `, [id, codigo, anio, numero, detalle, project_id || null, titulo, fecha_limite || null, req.user.id, JSON.stringify(datos)]);
-    await logActivity(project_id, req.user.id, 'updated', `${req.user.nombre || req.user.username} creó el informe de estado ${codigo} – ${titulo}`);
-    const { rows } = await pool.query('SELECT * FROM ti.informes_estado WHERE id=$1', [id]);
-    res.status(201).json(rows[0]);
+        (id, codigo, area, tipo_doc, anio, numero, detalle, plantilla, project_id, titulo, estado, version, fecha_limite,
+         elaborado_por, datos, area_destino, elevar_adg, referencia, clasificacion, creado_por_usuario)
+      VALUES ($1,NULL,$2,$3,NULL,NULL,$4,$5,$6,$7,'borrador','1.0',$8,$9,$10::jsonb,$11,$12,$13,$14,$15)
+    `, [id, area, tipo, textoLimpio(b.detalle, 120) || (plantilla === 'estado_proyecto' ? 'Estado de Proyecto' : ''), plantilla,
+        b.project_id || null, titulo, b.fecha_limite || null, req.user.id, JSON.stringify(b.datos || {}),
+        destino ? destino.toUpperCase() : null, !!b.elevar_adg, textoLimpio(b.referencia, 40), clasificacion, req.user.username]);
+    await logActivity(b.project_id, req.user.id, 'updated', `${req.user.nombre || req.user.username} creó el borrador ${area}-${tipo} «${titulo}»`);
+    res.status(201).json(await leerDocumento(id));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* PUT /informes-estado/:id — actualizar */
-router.put('/informes-estado/:id', async (req, res) => {
+/* POST /informes-estado/:id/duplicar — copia el contenido en un borrador nuevo (sin código ni figuras) */
+router.post('/informes-estado/:id/duplicar', async (req, res) => {
   try {
     await ensureInformes();
-    const { rows: old } = await pool.query('SELECT * FROM ti.informes_estado WHERE id=$1', [req.params.id]);
-    if (!old.length) return res.status(404).json({ error: 'Informe no encontrado' });
-    const o = old[0];
-    const {
-      titulo = o.titulo,
-      estado = o.estado,
-      version = o.version,
-      fecha_emision = o.fecha_emision,
-      fecha_limite = o.fecha_limite,
-      project_id = o.project_id,
-      revisado_por_odn = o.revisado_por_odn,
-      revisado_por_opp = o.revisado_por_opp,
-      aprobado_por = o.aprobado_por,
-      datos = o.datos
-    } = req.body;
+    const { area } = await areaEmisora(req);
+    if (!area) return res.status(403).json({ error: 'Solo ADG o GG crean documentos desde aquí' });
+    const o = await leerDocumento(req.params.id);
+    if (!o) return res.status(404).json({ error: 'Documento no encontrado' });
+    const id = uid();
+    const datos = { ...(o.datos || {}) };
+    delete datos.responsables_revision; delete datos.responsables_revision_ids;
+    await pool.query(`
+      INSERT INTO ti.informes_estado
+        (id, codigo, area, tipo_doc, detalle, plantilla, project_id, titulo, estado, version, fecha_limite, elaborado_por, datos,
+         area_destino, elevar_adg, referencia, clasificacion, creado_por_usuario)
+      VALUES ($1,NULL,$2,$3,$4,$5,$6,$7,'borrador','1.0',NULL,$8,$9::jsonb,$10,$11,$12,$13,$14)
+    `, [id, area, o.tipo_doc, o.detalle || '', o.plantilla || 'general', o.project_id, `Copia de ${o.titulo}`.slice(0, 300), req.user.id,
+        JSON.stringify(datos), o.area_destino, !!o.elevar_adg, o.codigo || o.referencia, o.clasificacion || 'Uso interno', req.user.username]);
+    res.status(201).json(await leerDocumento(id));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
 
+/* PUT /informes-estado/:id — guardar contenido (solo borrador, observado o documento antiguo) */
+router.put('/informes-estado/:id', async (req, res) => {
+  try {
+    const o = await exigirEditable(req, res);
+    if (!o) return;
+    const b = req.body || {};
+    const tiene = k => Object.prototype.hasOwnProperty.call(b, k);
+    const titulo = tiene('titulo') ? (textoLimpio(b.titulo, 300) || o.titulo) : o.titulo;
+    const clasificacion = tiene('clasificacion') && CLASIFICACIONES.includes(b.clasificacion) ? b.clasificacion : o.clasificacion;
+    const destino = tiene('area_destino') ? (textoLimpio(b.area_destino, 5) || '').toUpperCase() || null : o.area_destino;
+    // Solo un documento antiguo (sin registro central) cambia su estado con este guardado
+    const estado = !o.doc_id && tiene('estado') && ['borrador', 'en_revision', 'emitido', 'cerrado'].includes(b.estado) ? b.estado : o.estado;
     const { rows: updated } = await pool.query(`
       UPDATE ti.informes_estado SET
         titulo=$1, estado=$2, version=$3, fecha_emision=$4, fecha_limite=$5,
         project_id=$6, revisado_por_odn=$7, revisado_por_opp=$8, aprobado_por=$9,
-        datos=$10::jsonb, updated_by=$11, updated_at=NOW()
+        datos=$10::jsonb, updated_by=$11, updated_at=NOW(),
+        detalle=$13, area_destino=$14, elevar_adg=$15, referencia=$16, clasificacion=$17
       WHERE id=$12
-      RETURNING *
-    `, [titulo, estado, version, fecha_emision || null, fecha_limite || null,
-        project_id || null, revisado_por_odn || null, revisado_por_opp || null,
-        aprobado_por || null, JSON.stringify(datos), req.user.id, req.params.id]);
-
-    if (project_id) await logActivity(project_id, req.user.id, 'updated',
-      `${req.user.nombre || req.user.username} actualizó informe ${o.codigo} → estado: ${estado}`);
-    res.json(updated[0]);
+      RETURNING id
+    `, [titulo, estado, tiene('version') ? (textoLimpio(String(b.version ?? ''), 24) || '1.0') : o.version,
+        tiene('fecha_emision') ? (b.fecha_emision || null) : o.fecha_emision,
+        tiene('fecha_limite') ? (b.fecha_limite || null) : o.fecha_limite,
+        tiene('project_id') ? (b.project_id || null) : o.project_id,
+        tiene('revisado_por_odn') ? (b.revisado_por_odn || null) : o.revisado_por_odn,
+        tiene('revisado_por_opp') ? (b.revisado_por_opp || null) : o.revisado_por_opp,
+        tiene('aprobado_por') ? (b.aprobado_por || null) : o.aprobado_por,
+        JSON.stringify(tiene('datos') ? (b.datos || {}) : o.datos), req.user.id, req.params.id,
+        tiene('detalle') ? (textoLimpio(b.detalle, 120) || '') : o.detalle,
+        destino, tiene('elevar_adg') ? !!b.elevar_adg : o.elevar_adg,
+        tiene('referencia') ? textoLimpio(b.referencia, 40) : o.referencia, clasificacion]);
+    if (!updated.length) return res.status(404).json({ error: 'Documento no encontrado' });
+    res.json(await leerDocumento(req.params.id));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* DELETE /informes-estado/:id — eliminar (solo borrador) */
+/* POST /informes-estado/:id/emitir — asigna el código del área emisora y envía el documento a su ruta.
+   Áreas participantes (INF, PLN, MEM, ACT) → revisan en orden; SOL → área destino; resto → ruta del tipo. */
+router.post('/informes-estado/:id/emitir', async (req, res) => {
+  const cli = await pool.connect();
+  try {
+    await ensureInformes();
+    await C.asegurarCodificacion();
+    const { quien, area } = await areaEmisora(req);
+    if (!area) { cli.release(); return res.status(403).json({ error: 'Solo ADG o GG emiten documentos desde aquí' }); }
+    await cli.query('BEGIN');
+    const { rows } = await cli.query('SELECT * FROM ti.informes_estado WHERE id=$1 FOR UPDATE', [req.params.id]);
+    const inf = rows[0];
+    if (!inf) throw Object.assign(new Error('Documento no encontrado'), { status: 404 });
+    if (inf.doc_id || inf.codigo || inf.estado !== 'borrador') throw Object.assign(new Error('Este documento ya fue emitido'), { status: 409 });
+    const tipo = String(inf.tipo_doc).trim();
+    if (!TIPOS_DOCUMENTACION.includes(tipo)) throw Object.assign(new Error('Tipo de documento no válido'), { status: 400 });
+    const datos = inf.datos || {};
+    const b = req.body || {};
+    const elevar = b.elevar_adg === undefined ? !!inf.elevar_adg : !!b.elevar_adg;
+    let destino = inf.area_destino || null;
+    const areasActivas = (await require('../lib/employeeArea').listarAreas()).map(a => a.sigla);
+    if (tipo === 'SOL' && (!destino || !areasActivas.includes(destino))) throw Object.assign(new Error('Una solicitud necesita el área destino (en Portada)'), { status: 400 });
+    if (destino && !areasActivas.includes(destino)) destino = null;
+    let revisores = null;
+    if (TIPOS_DERIVABLES.includes(tipo) && Array.isArray(datos.areas_participantes)) {
+      revisores = [...new Set(datos.areas_participantes.map(x => String(x).trim().toUpperCase()))]
+        .filter(x => x && x !== inf.area && x !== 'ADG' && areasActivas.includes(x)).slice(0, 8);
+      if (!revisores.length) revisores = null;
+    }
+    if (!inf.titulo || !String(inf.titulo).trim()) throw Object.assign(new Error('Escribe el título del documento'), { status: 400 });
+    // El registro central se crea aquí (el área dueña es la que emite, como pidió la Alta Dirección)
+    const detalle = inf.detalle || (inf.plantilla === 'estado_proyecto' ? 'Estado de Proyecto' : null);
+    const { rows: [doc] } = await cli.query(`INSERT INTO doc.documentos
+        (area, tipo, detalle, titulo, estado, area_destino, elevar_adg, referencia, modulo, id_origen, creado_por, revisores, fecha_documento)
+      VALUES ($1,$2,$3,$4,'BORRADOR',$5,$6,$7,'DOCUMENTACION',$8,$9,$10,$11) RETURNING id`,
+      [inf.area, tipo, detalle, String(inf.titulo).trim(), destino, elevar, inf.referencia || null, inf.id,
+        quien.usuario, revisores, inf.fecha_emision || null]);
+    const emitido = await require('./documentos').servicio.emitir(cli, quien, doc.id);
+    await cli.query(`UPDATE ti.informes_estado SET codigo=$2, anio=$3, numero=$4, doc_id=$5, estado='emitido',
+        fecha_emision=COALESCE(fecha_emision, (now() AT TIME ZONE 'America/Lima')::date), elevar_adg=$6, area_destino=$7,
+        updated_by=$8, updated_at=NOW() WHERE id=$1`,
+      [inf.id, emitido.codigo, emitido.anio || null, emitido.numero, emitido.id, elevar, destino, req.user.id]);
+    await cli.query('COMMIT');
+    cli.release();
+    await logActivity(inf.project_id, req.user.id, 'updated', `${req.user.nombre || req.user.username} emitió ${emitido.codigo} – ${inf.titulo}`);
+    const salida = await leerDocumento(inf.id);
+    const { rows: ruta } = await pool.query('SELECT * FROM doc.ruta WHERE documento_id = $1 ORDER BY ronda, orden, id', [emitido.id]);
+    res.json({ ...salida, ruta, editable: editable(salida), puede_emitir: true });
+  } catch (e) {
+    await cli.query('ROLLBACK').catch(() => {});
+    cli.release();
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    console.error('[TI] emitir documento:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+/* DELETE /informes-estado/:id — eliminar (solo un borrador nunca emitido; quien lo creó o ADG) */
 router.delete('/informes-estado/:id', async (req, res) => {
   try {
-    if (!(await requireArea(req, res, 'ADG'))) return;
     await ensureInformes();
+    const { quien, area } = await areaEmisora(req);
+    if (!area) return res.status(403).json({ error: 'Solo ADG o GG gestionan estos documentos' });
     const { rows } = await pool.query('SELECT * FROM ti.informes_estado WHERE id=$1', [req.params.id]);
-    if (!rows.length) return res.status(404).json({ error: 'Informe no encontrado' });
-    if (rows[0].estado !== 'borrador') return res.status(400).json({ error: 'Solo se pueden eliminar informes en borrador' });
+    if (!rows.length) return res.status(404).json({ error: 'Documento no encontrado' });
+    const d = rows[0];
+    if (d.estado !== 'borrador' || d.doc_id) return res.status(400).json({ error: 'Lo emitido no se elimina: se anula con motivo' });
+    if (d.creado_por_usuario && d.creado_por_usuario.toLowerCase() !== req.user.username.toLowerCase() && !quien.esADG) {
+      return res.status(403).json({ error: 'Solo quien creó el borrador (o ADG) puede eliminarlo' });
+    }
     await pool.query('DELETE FROM ti.informes_estado WHERE id=$1', [req.params.id]);
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-/* PATCH /informes-estado/:id/estado — cambio de estado rápido */
+/* PATCH /informes-estado/:id/estado — solo documentos antiguos sin registro central */
 router.patch('/informes-estado/:id/estado', async (req, res) => {
   try {
     await ensureInformes();
@@ -2448,10 +2600,10 @@ router.patch('/informes-estado/:id/estado', async (req, res) => {
     if (!ESTADOS.includes(estado)) return res.status(400).json({ error: 'Estado inválido' });
     const { rows } = await pool.query(
       `UPDATE ti.informes_estado SET estado=$1, updated_by=$2, updated_at=NOW()
-       WHERE id=$3 RETURNING *`,
+       WHERE id=$3 AND doc_id IS NULL RETURNING *`,
       [estado, req.user.id, req.params.id]
     );
-    if (!rows.length) return res.status(404).json({ error: 'No encontrado' });
+    if (!rows.length) return res.status(409).json({ error: 'Este documento sigue su ruta en el registro central: actúa desde la ruta' });
     res.json(rows[0]);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });

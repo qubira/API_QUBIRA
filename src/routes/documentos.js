@@ -182,6 +182,18 @@ router.get('/:codigo/contenido', manejar(async (req, res) => {
       items: (Array.isArray(p.items) ? p.items : []).map(i => ({ descripcion: i.descripcion, cantidad: i.cantidad, precio: i.precio, subtotal: i.subtotal })),
     };
   }
+  if (d.modulo === 'DOCUMENTACION' && d.id_origen) {
+    const { rows } = await pool.query(`SELECT i.tipo_doc, i.plantilla, i.titulo, i.version, i.clasificacion, i.area_destino,
+        to_char(i.fecha_emision, 'YYYY-MM-DD') AS fecha_emision, to_char(i.fecha_limite, 'YYYY-MM-DD') AS fecha_limite,
+        i.datos, p.name AS proyecto, p.code AS proyecto_codigo
+      FROM ti.informes_estado i LEFT JOIN ti.projects p ON p.id = i.project_id WHERE i.id = $1`, [d.id_origen]).catch(() => ({ rows: [] }));
+    const x = rows[0];
+    if (x) contenido = {
+      clase: 'documentacion', tipo: x.tipo_doc, plantilla: x.plantilla, titulo: x.titulo, version: x.version,
+      clasificacion: x.clasificacion, area_destino: x.area_destino, fecha_emision: x.fecha_emision, fecha_limite: x.fecha_limite,
+      proyecto: x.proyecto, proyecto_codigo: x.proyecto_codigo, datos: x.datos || {},
+    };
+  }
   res.json({ ok: true, data: { documento: salida(d, ruta), contenido } });
 }));
 
