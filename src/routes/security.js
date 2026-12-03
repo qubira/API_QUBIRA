@@ -532,6 +532,144 @@ router.delete('/geofence', requirePrivileged, async (req, res) => {
 });
 
 /* ============================================================
+   Red de empresa — redes corporativas (IP fija de la VPN + clave)
+   y equipos registrados. Ver lib/redEmpresa.js y POST /api/auth/red/login.
+   La clave nunca se devuelve: solo se guarda su hash (bcrypt).
+   ============================================================ */
+const bcrypt = require('bcryptjs');
+const redEmpresa = require('../lib/redEmpresa');
+
+function leerRed(body, { exigirClave }) {
+  const nombre = String(body?.nombre || '').trim();
+  if (!nombre) return { error: 'Escribe un nombre para la red' };
+  const ips = [...new Set((Array.isArray(body?.ips) ? body.ips : String(body?.ips || '').split(/[\s,;]+/))
+    .map(s => String(s).trim()).filter(Boolean))];
+  const malas = ips.filter(e => !redEmpresa.entradaValida(e));
+  if (malas.length) return { error: `IP no válida: ${malas.join(', ')} (usa una IP como 190.12.34.56 o un rango como 190.12.34.0/24)` };
+  const clave = body?.clave ? String(body.clave) : '';
+  if (exigirClave && !clave) return { error: 'Escribe la clave corporativa' };
+  if (clave && (clave.length < 10 || !/[A-Za-z]/.test(clave) || !/\d/.test(clave))) {
+    return { error: 'La clave corporativa debe tener al menos 10 caracteres, con letras y números' };
+  }
+  let inactividad = Number(body?.inactividad_min ?? redEmpresa.INACTIVIDAD_DEFECTO_MIN);
+  if (!Number.isInteger(inactividad) || inactividad < 5 || inactividad > 720) return { error: 'La inactividad máxima debe estar entre 5 y 720 minutos' };
+  return { nombre, ips, clave, inactividad, activa: body?.activa !== false, notas: body?.notas ? String(body.notas).slice(0, 500) : null };
+}
+
+router.get('/redes', requirePrivileged, async (req, res) => {
+  try {
+    await redEmpresa.ensureRedSchema();
+    const { rows } = await pool.query(`
+      SELECT r.id, r.nombre, r.ips, r.activa, r.inactividad_min, r.notas, r.created_at, r.updated_at,
+             u.username AS actualizado_por_username,
+             (SELECT COUNT(*)::int FROM security.red_equipos e WHERE e.red_id = r.id AND e.revocado_en IS NULL) AS equipos_activos,
+             (SELECT COUNT(*)::int FROM sesiones s WHERE s.red_id = r.id AND s.expires_at > NOW()) AS sesiones_activas
+      FROM security.redes_empresa r LEFT JOIN usuarios u ON u.id = r.actualizado_por
+      ORDER BY r.id`);
+    const tuIp = redEmpresa.normalizarIp(sec.clientIp(req));
+    res.json({ ok: true, rows: rows.map(r => ({ ...r, contiene_tu_ip: redEmpresa.ipCoincide(tuIp, r.ips) })), tu_ip: tuIp });
+  } catch (e) {
+    console.error('[SECURITY] redes list:', e.message);
+    res.status(500).json({ ok: false, error: 'No se pudieron cargar las redes' });
+  }
+});
+
+router.post('/redes', requirePrivileged, async (req, res) => {
+  try {
+    await redEmpresa.ensureRedSchema();
+    const d = leerRed(req.body, { exigirClave: true });
+    if (d.error) return res.status(400).json({ ok: false, error: d.error });
+    const { rows } = await pool.query(
+      `INSERT INTO security.redes_empresa (nombre, ips, clave_hash, activa, inactividad_min, notas, creado_por, actualizado_por)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING id`,
+      [d.nombre, d.ips, await bcrypt.hash(d.clave, 12), d.activa, d.inactividad, d.notas, req.user.id]);
+    redEmpresa.limpiarCache();
+    await logSecurityEvent({ userId: req.user.id, path: '/api/security/redes', actionType: 'red_creada', ip: sec.clientIp(req), statusCode: 200 });
+    res.json({ ok: true, id: rows[0].id });
+  } catch (e) {
+    console.error('[SECURITY] redes create:', e.message);
+    res.status(500).json({ ok: false, error: 'No se pudo crear la red' });
+  }
+});
+
+router.put('/redes/:id', requirePrivileged, async (req, res) => {
+  try {
+    await redEmpresa.ensureRedSchema();
+    const d = leerRed(req.body, { exigirClave: false });
+    if (d.error) return res.status(400).json({ ok: false, error: d.error });
+    const params = [req.params.id, d.nombre, d.ips, d.activa, d.inactividad, d.notas, req.user.id];
+    let sqlClave = '';
+    if (d.clave) { params.push(await bcrypt.hash(d.clave, 12)); sqlClave = `, clave_hash = $${params.length}`; }
+    const { rowCount } = await pool.query(
+      `UPDATE security.redes_empresa SET nombre = $2, ips = $3, activa = $4, inactividad_min = $5, notas = $6,
+              actualizado_por = $7, updated_at = NOW()${sqlClave}
+       WHERE id = $1`, params);
+    if (!rowCount) return res.status(404).json({ ok: false, error: 'Red no encontrada' });
+    redEmpresa.limpiarCache();
+    await logSecurityEvent({ userId: req.user.id, path: '/api/security/redes', actionType: d.clave ? 'red_editada_clave' : 'red_editada', ip: sec.clientIp(req), statusCode: 200 });
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[SECURITY] redes update:', e.message);
+    res.status(500).json({ ok: false, error: 'No se pudo guardar la red' });
+  }
+});
+
+router.delete('/redes/:id', requirePrivileged, async (req, res) => {
+  try {
+    await redEmpresa.ensureRedSchema();
+    // Las sesiones abiertas con esta red se cierran (sin red no hay política que validar)
+    await pool.query(`UPDATE sesiones SET expires_at = NOW(), revoked_reason = 'network_disabled' WHERE red_id = $1 AND expires_at > NOW()`, [req.params.id]);
+    const { rowCount } = await pool.query('DELETE FROM security.redes_empresa WHERE id = $1', [req.params.id]);
+    if (!rowCount) return res.status(404).json({ ok: false, error: 'Red no encontrada' });
+    redEmpresa.limpiarCache();
+    await logSecurityEvent({ userId: req.user.id, path: '/api/security/redes', actionType: 'red_eliminada', ip: sec.clientIp(req), statusCode: 200 });
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[SECURITY] redes delete:', e.message);
+    res.status(500).json({ ok: false, error: 'No se pudo eliminar la red' });
+  }
+});
+
+router.get('/redes/:id/equipos', requirePrivileged, async (req, res) => {
+  try {
+    await redEmpresa.ensureRedSchema();
+    const { rows } = await pool.query(`
+      SELECT e.id, e.user_agent, e.ip_registro, e.created_at, e.ultimo_uso, e.ultimo_ip,
+             e.revocado_en, e.motivo_revocacion, u.username, u.nombre, u.apellidos, ur.username AS revocado_por_username
+      FROM security.red_equipos e
+      JOIN usuarios u ON u.id = e.usuario_id
+      LEFT JOIN usuarios ur ON ur.id = e.revocado_por
+      WHERE e.red_id = $1
+      ORDER BY (e.revocado_en IS NULL) DESC, COALESCE(e.ultimo_uso, e.created_at) DESC`, [req.params.id]);
+    res.json({ ok: true, rows });
+  } catch (e) {
+    console.error('[SECURITY] red equipos:', e.message);
+    res.status(500).json({ ok: false, error: 'No se pudieron cargar los equipos' });
+  }
+});
+
+/* Revocar un equipo: la persona vuelve a necesitar la clave corporativa
+   en ese navegador, y sus sesiones abiertas por red se cierran. */
+router.post('/redes/equipos/:id/revocar', requirePrivileged, async (req, res) => {
+  try {
+    await redEmpresa.ensureRedSchema();
+    const motivo = String(req.body?.motivo || '').trim().slice(0, 300) || null;
+    const { rows } = await pool.query(
+      `UPDATE security.red_equipos SET revocado_en = NOW(), revocado_por = $2, motivo_revocacion = $3
+       WHERE id = $1 AND revocado_en IS NULL RETURNING usuario_id, red_id`, [req.params.id, req.user.id, motivo]);
+    if (!rows.length) return res.status(404).json({ ok: false, error: 'Equipo no encontrado o ya revocado' });
+    await pool.query(
+      `UPDATE sesiones SET expires_at = NOW(), revoked_reason = 'device_revoked'
+       WHERE usuario_id = $1 AND red_id = $2 AND expires_at > NOW()`, [rows[0].usuario_id, rows[0].red_id]);
+    await logSecurityEvent({ userId: req.user.id, path: '/api/security/redes/equipos', actionType: 'red_equipo_revocado', ip: sec.clientIp(req), statusCode: 200 });
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[SECURITY] red equipo revocar:', e.message);
+    res.status(500).json({ ok: false, error: 'No se pudo revocar el equipo' });
+  }
+});
+
+/* ============================================================
    Dashboard — contadores reales, nada hardcodeado. Además de los
    contadores del día, trae series de los últimos 14 días (para los
    gráficos), la distribución de sesiones por área, y la salud del

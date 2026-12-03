@@ -62,6 +62,7 @@ const CASOS_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'casos-der
 const NOTIF_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'notificaciones.js'), 'utf8');
 const SGI_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'sgi.js'), 'utf8');
 const SCRUM_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'scrum.js'), 'utf8');
+const SESION_RED_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'sesion-red.js'), 'utf8');
 let cacheJer = { t: 0, d: null };
 publico.get('/jerarquia', async (req, res) => {
   try {
@@ -102,6 +103,11 @@ publico.get('/sgi.js', (req, res) => {
 publico.get('/scrum.js', (req, res) => {
   res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=600' });
   res.send(SCRUM_JS);
+});
+// Política de inactividad de la sesión (Red de empresa) — todos los paneles
+publico.get('/sesion-red.js', (req, res) => {
+  res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=600' });
+  res.send(SESION_RED_JS);
 });
 
 module.exports = { publico };

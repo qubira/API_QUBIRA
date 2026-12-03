@@ -13,6 +13,7 @@ const { infoCargo } = require('../lib/jerarquia');
 const { encrypt: encryptField, decrypt: decryptField } = require('../lib/crypto');
 const sec = require('../lib/security');
 const pk  = require('../lib/passkeys');
+const redEmpresa = require('../lib/redEmpresa');
 const {
   generateRegistrationOptions, verifyRegistrationResponse,
   generateAuthenticationOptions, verifyAuthenticationResponse,
@@ -46,7 +47,10 @@ async function revokeOtherSessions(userId, newIp, canal = 'web') {
    usado tanto por /login (credenciales) como por /exchange (código de
    traspaso desde login/modulo.html), así ambos caminos terminan en
    exactamente la misma sesión. */
-async function issueSession(user, req, canal = 'web', expiresOverride = null, metodo = null) {
+/* extra (opcional): { inactividadMin, redId, expiresAt } — política de las
+   sesiones de "Red de empresa" (ver lib/redEmpresa.js). expiresAt sirve
+   para que una sesión de traspaso no dure más que la de origen. */
+async function issueSession(user, req, canal = 'web', expiresOverride = null, metodo = null, extra = {}) {
   // La app móvil inicia sesión una sola vez: su sesión dura un año (uso exclusivo de personal de confianza)
   const expiresIn = expiresOverride || (canal === 'movil' ? '8760h' : (process.env.JWT_EXPIRES_IN || '24h'));
   const token = jwt.sign(
@@ -55,13 +59,16 @@ async function issueSession(user, req, canal = 'web', expiresOverride = null, me
     { expiresIn }
   );
   const hours = parseInt(expiresIn) || 24;
-  const expires = new Date(Date.now() + hours * 3600 * 1000);
+  let expires = new Date(Date.now() + hours * 3600 * 1000);
+  if (extra.expiresAt && new Date(extra.expiresAt) < expires) expires = new Date(extra.expiresAt);
   const ip = sec.clientIp(req);
 
+  await redEmpresa.ensureRedSchema();
   await pool.query(
-    `INSERT INTO sesiones (usuario_id, token, ip_address, user_agent, expires_at, canal, metodo)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [user.id, token, ip, req.headers['user-agent'] || null, expires, canal, metodo]
+    `INSERT INTO sesiones (usuario_id, token, ip_address, user_agent, expires_at, canal, metodo, inactividad_min, red_id, ultima_actividad)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())`,
+    [user.id, token, ip, req.headers['user-agent'] || null, expires, canal, metodo,
+     extra.inactividadMin ?? null, extra.redId ?? null]
   );
 
   const [cargo, authorized_modules, info] = await Promise.all([
@@ -77,6 +84,7 @@ async function issueSession(user, req, canal = 'web', expiresOverride = null, me
       correo: user.correo, rol: user.rol, nivel_acceso: user.nivel_acceso,
       avatar_color: user.avatar_color, cargo, authorized_modules,
       nivel_cargo: info?.nivel || null, subcargo: info?.subcargo || null,
+      sesion: { metodo, inactividad_min: extra.inactividadMin ?? null, red_id: extra.redId ?? null },
     },
   };
 }
@@ -85,6 +93,72 @@ async function issueSession(user, req, canal = 'web', expiresOverride = null, me
    POST /api/auth/login
    Body: { username, password }
    ============================================================ */
+/* Verifica usuario + contraseña con todas las reglas de bloqueo (IP
+   bloqueada, cuenta suspendida/bloqueada, intentos fallidos, evasión por
+   varias IP). Lo usan /login y /red/login. Devuelve { user } si todo está
+   bien o { status, error } para responder tal cual. No registra el
+   intento exitoso: cada ruta lo hace cuando realmente emite la sesión. */
+async function verificarCredenciales(req, ruta) {
+  const ip = sec.clientIp(req);
+  const usernameRaw = req.body?.username;
+  const username = usernameRaw ? String(usernameRaw).trim().toLowerCase() : null;
+  const password = req.body?.password;
+  if (!username || !password) return { status: 400, error: 'Usuario y contraseña requeridos' };
+
+  await sec.touchIpObservation(ip);
+  if (await sec.isIpBlocked(ip)) {
+    await sec.recordLoginAttempt({ username, ip, success: false, userAgent: req.headers['user-agent'] });
+    await logSecurityEvent({ userId: null, path: ruta, actionType: 'ip_blocked_attempt', ip, statusCode: 403 });
+    return { status: 403, error: 'Acceso bloqueado por seguridad. Contacta al administrador.' };
+  }
+
+  const { rows } = await pool.query(
+    `SELECT u.id, u.nombre, u.apellidos, u.correo, u.username,
+            u.password_hash, u.estado, u.avatar_color, u.intentos_fallidos, u.bloqueada_hasta,
+            u.suspendida_en, u.totp_enabled,
+            r.nombre AS rol, r.nivel_acceso
+     FROM usuarios u
+     JOIN roles r ON r.id = u.rol_id
+     WHERE u.username = $1`,
+    [username]
+  );
+  if (!rows.length) {
+    await sec.recordLoginAttempt({ username, ip, success: false, userAgent: req.headers['user-agent'] });
+    return { status: 401, error: 'Credenciales incorrectas' };
+  }
+  const user = rows[0];
+  if (user.estado !== 'activo') return { status: 403, error: 'Cuenta desactivada. Contacta al administrador.' };
+  if (user.suspendida_en) {
+    await sec.recordLoginAttempt({ username, ip, success: false, userAgent: req.headers['user-agent'] });
+    return { status: 403, error: 'Cuenta suspendida por seguridad. Contacta al administrador.' };
+  }
+  if (user.bloqueada_hasta && new Date(user.bloqueada_hasta) > new Date()) {
+    await sec.recordLoginAttempt({ username, ip, success: false, userAgent: req.headers['user-agent'] });
+    return { status: 403, error: 'Cuenta temporalmente bloqueada por seguridad. Intenta más tarde.' };
+  }
+  if (user.bloqueada_hasta) await sec.resetFailedAttempts(user.id);
+
+  if (!(await bcrypt.compare(String(password), user.password_hash))) {
+    await sec.recordLoginAttempt({ username, ip, success: false, userAgent: req.headers['user-agent'] });
+    await sec.bumpFailedAttempts(user.id);
+    const failures = await sec.countRecentFailures(username, sec.LOCKOUT_MINUTES);
+    if (failures >= sec.MAX_LOGIN_ATTEMPTS) {
+      await sec.lockAccount(user.id, sec.LOCKOUT_MINUTES);
+      await logSecurityEvent({ userId: user.id, path: ruta, actionType: 'account_locked', ip, statusCode: 403 });
+    }
+    const distinctIps = await sec.distinctFailureIps(username, sec.LOCKOUT_MINUTES);
+    if (distinctIps.length >= sec.IP_EVASION_DISTINCT_IPS) {
+      const current = await sec.getIpStatus(ip);
+      if (!current || current.category === 'observacion') {
+        await sec.upsertIpStatus(ip, { category: 'sospechosa', reason: `Múltiples IP con fallos para "${username}" en ${sec.LOCKOUT_MINUTES} min` });
+        await logSecurityEvent({ userId: user.id, path: ruta, actionType: 'ip_marked_suspicious', ip, statusCode: 403 });
+      }
+    }
+    return { status: 401, error: 'Credenciales incorrectas' };
+  }
+  return { user };
+}
+
 router.post('/login', async (req, res) => {
   const ip = sec.clientIp(req);
   const usernameRaw = req.body?.username;
@@ -406,6 +480,9 @@ router.post('/totp/disable', requireAuth, async (req, res) => {
 router.post('/handoff', requireAuth, async (req, res) => {
   try {
     const code = await sec.createHandoffCode(req.user.id);
+    // El panel destino hereda la política de esta sesión (red de empresa)
+    await redEmpresa.ensureRedSchema();
+    await pool.query('UPDATE security.handoff_codes SET sesion_origen = $1 WHERE code = $2', [req.user.sessionId, code]);
     res.json({ ok: true, code });
   } catch (err) {
     res.status(500).json({ ok: false, error: 'No se pudo generar el traspaso' });
@@ -420,8 +497,17 @@ router.post('/handoff', requireAuth, async (req, res) => {
    ============================================================ */
 router.post('/exchange', async (req, res) => {
   try {
+    await redEmpresa.ensureRedSchema();
+    const { rows: origenRows } = await pool.query(
+      `SELECT s.metodo, s.inactividad_min, s.red_id, s.expires_at
+       FROM security.handoff_codes h JOIN sesiones s ON s.id = h.sesion_origen
+       WHERE h.code = $1`, [String(req.body?.code || '')]);
     const userId = await sec.consumeHandoffCode(req.body?.code);
     if (!userId) return res.status(401).json({ ok: false, error: 'Código de traspaso inválido o vencido' });
+    /* Solo las sesiones de red de empresa traspasan su política (método,
+       inactividad, red y vencimiento); las demás siguen como siempre. */
+    const origen = origenRows[0];
+    const heredaRed = origen && redEmpresa.METODOS_RED.includes(origen.metodo);
 
     const { rows } = await pool.query(
       `SELECT u.id, u.nombre, u.apellidos, u.correo, u.username, u.estado, u.avatar_color,
@@ -433,7 +519,11 @@ router.post('/exchange', async (req, res) => {
       return res.status(403).json({ ok: false, error: 'Cuenta no disponible' });
     }
 
-    const { token, user: userOut } = await issueSession(rows[0], req);
+    const { token, user: userOut } = heredaRed
+      ? await issueSession(rows[0], req, 'web', null, origen.metodo, {
+          inactividadMin: origen.inactividad_min, redId: origen.red_id, expiresAt: origen.expires_at,
+        })
+      : await issueSession(rows[0], req);
     await logSecurityEvent({ userId, path: '/api/auth/exchange', actionType: 'handoff_used', ip: sec.clientIp(req), statusCode: 200 });
     return res.json({ ok: true, token, user: userOut });
   } catch (err) {
@@ -507,6 +597,99 @@ router.post('/sessions/close-others', requireAuth, async (req, res) => {
     res.json({ ok: true, closed: rows.length });
   } catch (err) {
     res.status(500).json({ ok: false, error: 'Error al cerrar las otras sesiones' });
+  }
+});
+
+/* ============================================================
+   Red de empresa (ver lib/redEmpresa.js)
+   - GET  /red/estado: ¿esta conexión sale por una red de la empresa?
+   - POST /red/login:  usuario + contraseña y, según el equipo,
+       · primer ingreso en el equipo → clave corporativa de la red;
+         sesión sin cierre por inactividad (hasta cerrar sesión).
+       · equipo ya registrado → rostro (verificación 1:1);
+         sesión con cierre tras 2 h sin actividad.
+     Nunca pide 2FA. Si falta un dato responde 409 con `necesita`
+     ('clave_red' | 'rostro' | 'sin_rostro') sin emitir sesión.
+   ============================================================ */
+router.get('/red/estado', async (req, res) => {
+  try {
+    const red = await redEmpresa.redParaIp(sec.clientIp(req));
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, disponible: !!red, red: red ? red.nombre : null, control_ip: red ? (red.ips || []).length > 0 : false });
+  } catch (err) {
+    console.error('[AUTH] Red estado error:', err.message);
+    res.json({ ok: true, disponible: false });
+  }
+});
+
+router.post('/red/login', async (req, res) => {
+  const ip = sec.clientIp(req);
+  const ua = req.headers['user-agent'];
+  try {
+    await redEmpresa.ensureRedSchema();
+    const red = await redEmpresa.redParaIp(ip);
+    if (!red) {
+      await logSecurityEvent({ userId: null, path: '/api/auth/red/login', actionType: 'red_fuera_de_red', ip, statusCode: 403 });
+      return res.status(403).json({ ok: false, code: 'FUERA_DE_RED', error: 'Esta opción solo funciona conectado a la red de la empresa.' });
+    }
+
+    const v = await verificarCredenciales(req, '/api/auth/red/login');
+    if (!v.user) return res.status(v.status).json({ ok: false, error: v.error });
+    const user = v.user;
+
+    const equipo = await redEmpresa.equipoValido({ redId: red.id, usuarioId: user.id, token: req.body?.equipo_token });
+    let metodo, extra, equipoToken = null;
+
+    if (!equipo) {
+      // Primer ingreso de esta persona en este equipo: clave corporativa
+      const clave = req.body?.clave_red;
+      if (!clave) {
+        return res.status(409).json({ ok: false, necesita: 'clave_red', error: 'Primer ingreso en este equipo: escribe la clave corporativa de la red.' });
+      }
+      if (!(await bcrypt.compare(String(clave), red.clave_hash))) {
+        await sec.recordLoginAttempt({ username: user.username, ip, success: false, userAgent: ua });
+        await sec.bumpFailedAttempts(user.id);
+        const failures = await sec.countRecentFailures(user.username, sec.LOCKOUT_MINUTES);
+        if (failures >= sec.MAX_LOGIN_ATTEMPTS) {
+          await sec.lockAccount(user.id, sec.LOCKOUT_MINUTES);
+          await logSecurityEvent({ userId: user.id, path: '/api/auth/red/login', actionType: 'account_locked', ip, statusCode: 403 });
+        }
+        await logSecurityEvent({ userId: user.id, path: '/api/auth/red/login', actionType: 'red_clave_incorrecta', ip, statusCode: 401 });
+        return res.status(401).json({ ok: false, necesita: 'clave_red', error: 'Clave corporativa incorrecta.' });
+      }
+      equipoToken = await redEmpresa.registrarEquipo({ redId: red.id, usuarioId: user.id, req, ip });
+      metodo = redEmpresa.METODO_PRIMERA;
+      extra = { inactividadMin: 0, redId: red.id };
+      await logSecurityEvent({ userId: user.id, path: '/api/auth/red/login', actionType: 'red_equipo_registrado', ip, statusCode: 200 });
+    } else {
+      // Equipo ya registrado: rostro de ESTA cuenta (1:1)
+      const descriptor = req.body?.descriptor;
+      if (!sec.isValidFaceDescriptor(descriptor)) {
+        return res.status(409).json({ ok: false, necesita: 'rostro', error: 'Mira a la cámara para verificar tu rostro.' });
+      }
+      if (!(await sec.getFaceEnrollmentCount(user.id))) {
+        return res.status(409).json({ ok: false, necesita: 'sin_rostro', error: 'Tu cuenta no tiene el rostro registrado. Pide a ORH que lo registre.' });
+      }
+      if (!(await sec.verifyOwnFace(user.id, descriptor))) {
+        return res.status(401).json({ ok: false, necesita: 'rostro', error: 'El rostro no coincide con el titular de la cuenta.' });
+      }
+      await redEmpresa.marcarUsoEquipo(equipo.id, ip);
+      metodo = redEmpresa.METODO_ROSTRO;
+      extra = { inactividadMin: red.inactividad_min || redEmpresa.INACTIVIDAD_DEFECTO_MIN, redId: red.id };
+    }
+
+    await sec.resetFailedAttempts(user.id);
+    await sec.recordLoginAttempt({ username: user.username, ip, success: true, userAgent: ua });
+    await revokeOtherSessions(user.id, ip, 'web');
+    const { token, user: userOut } = await issueSession(user, req, 'web', null, metodo, extra);
+
+    await pool.query(`INSERT INTO auditoria_usuarios (usuario_id, accion, realizado_por) VALUES ($1, 'LOGIN', $1)`, [user.id]);
+    await logLoginAudit(user.id, '/api/auth/red/login').catch(() => {});
+
+    return res.json({ ok: true, token, user: userOut, metodo, equipo_token: equipoToken, red: red.nombre, inactividad_min: extra.inactividadMin });
+  } catch (err) {
+    console.error('[AUTH] Red login error:', err.message);
+    return res.status(500).json({ ok: false, error: 'Error interno del servidor' });
   }
 });
 

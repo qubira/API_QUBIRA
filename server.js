@@ -121,6 +121,11 @@ app.use('/api/auth/passkey/login',            rateLimit({
   windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false,
   message: { ok: false, error: 'Demasiados intentos. Espera 15 minutos.' },
 }));
+// Red de empresa: el paso del rostro reintenta varias veces, por eso más margen que /login
+app.use('/api/auth/red/login',                rateLimit({
+  windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false,
+  message: { ok: false, error: 'Demasiados intentos. Espera 15 minutos.' },
+}));
 app.use('/api/soporte/master-password/verify', masterPasswordLimiter);
 app.use('/api',                               apiLimiter);
 

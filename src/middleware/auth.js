@@ -3,6 +3,7 @@
 const jwt = require('jsonwebtoken');
 const { pool } = require('../db');
 const { logAudit } = require('../lib/audit');
+const redEmpresa = require('../lib/redEmpresa');
 
 /* Verifica el JWT en el header Authorization: Bearer <token> */
 /* ¿Ocupa el cargo «Presidente del Directorio»? (caché de 60 s por usuario) */
@@ -30,13 +31,15 @@ async function requireAuth(req, res, next) {
 
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET);
+    await redEmpresa.ensureRedSchema(); // columnas de política de sesión (red de empresa)
 
     /* Se trae la sesión exista o no haya expirado ya — así se puede
        distinguir "expiró sola" de "te desplazó un login nuevo en otro
        dispositivo" (revoked_reason) y devolver un aviso específico en
        vez del genérico "sesión inválida". */
     const { rows } = await pool.query(
-      `SELECT s.id, s.expires_at, s.revoked_reason, s.revoked_by_ip,
+      `SELECT s.id, s.expires_at, s.revoked_reason, s.revoked_by_ip, s.created_at,
+              s.ultima_actividad, s.inactividad_min, s.red_id, s.metodo,
               u.id AS usuario_id, u.username, u.nombre, u.apellidos, u.estado,
               r.nombre AS rol, r.nivel_acceso, u.avatar_color
        FROM sesiones s
@@ -67,6 +70,11 @@ async function requireAuth(req, res, next) {
       return res.status(403).json({ ok: false, error: 'Cuenta desactivada' });
     }
 
+    /* Sesiones de "Red de empresa": cierre por inactividad del servidor y
+       corte si la petición ya no sale por la IP de la empresa. */
+    const corte = await redEmpresa.controlarSesion(sesion, req);
+    if (corte) return res.status(corte.status).json({ ok: false, code: corte.code, error: corte.error });
+
     req.user = {
       id:           sesion.usuario_id,
       username:     sesion.username,
@@ -76,6 +84,12 @@ async function requireAuth(req, res, next) {
       nivel_acceso: sesion.nivel_acceso,
       avatar_color: sesion.avatar_color,
       sessionId:    sesion.id,
+      sesion: {
+        metodo: sesion.metodo || null,
+        inactividad_min: sesion.inactividad_min,
+        red_id: sesion.red_id || null,
+        expires_at: sesion.expires_at,
+      },
     };
 
     /* Regla fundamental: el Presidente del Directorio actúa sin restricciones.
