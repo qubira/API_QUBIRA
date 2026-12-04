@@ -134,7 +134,7 @@ el.addEventListener('click',function(){det.style.display=det.style.display==='bl
 el.addEventListener('contextmenu',function(e){e.preventDefault();mini=!mini;el.classList.toggle('min',mini);try{localStorage.setItem('qb_estado_min',mini?'1':'0')}catch(x){}});
 document.addEventListener('click',function(e){if(!el.contains(e.target)&&!det.contains(e.target))det.style.display='none'});
 carga();setInterval(carga,60000);setInterval(pinta,30000);
-var mz=new Date(new Date().toLocaleString('en-US',{timeZone:'America/Lima'}));if(mz.getMonth()===11||(mz.getMonth()===0&&mz.getDate()<=6)||/[?&]navidad=1\\b/.test(location.search)){var nv=document.createElement('script');nv.src=s.src.replace(/\\/estado\\.js.*$/,'')+'/navidad.js?v=1';nv.defer=true;document.head.appendChild(nv)}
+var mz=new Date(new Date().toLocaleString('en-US',{timeZone:'America/Lima'}));if(mz.getMonth()===11||(mz.getMonth()===0&&mz.getDate()<=6)||/[?&]navidad=1\\b/.test(location.search)){var nv=document.createElement('script');nv.src=s.src.replace(/\\/estado\\.js.*$/,'')+'/navidad.js?v=2';nv.defer=true;document.head.appendChild(nv)}
 }catch(e){}})();`;
 // Modo navideño de la barra lateral (lo carga estado.js en diciembre y hasta el 6 de enero)
 const NAVIDAD_JS = require('fs').readFileSync(require('path').join(__dirname, '../public/navidad-paneles.js'), 'utf8');
