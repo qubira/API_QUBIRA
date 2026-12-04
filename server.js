@@ -42,6 +42,17 @@ const PORT = process.env.PORT || 4000;
    rate limiting por IP y el registro de intentos/bloqueos. */
 app.set('trust proxy', 1);
 
+/* En Render la cadena es visitante → Cloudflare → balanceador interno (10.x) → API,
+   así que req.ip quedaba en la IP interna de Render. Cloudflare escribe la IP real
+   en CF-Connecting-IP y rechaza a quien intente enviarla falsificada (error 1000),
+   así que es la fuente fiable. Sin esa cabecera (desarrollo local) se usa req.ip. */
+const net = require('net');
+app.use((req, res, next) => {
+  const cf = (req.get('cf-connecting-ip') || '').trim();
+  if (cf && net.isIP(cf)) Object.defineProperty(req, 'ip', { value: cf, configurable: true });
+  next();
+});
+
 /* ============================================================
    MIDDLEWARES GLOBALES
    ============================================================ */
