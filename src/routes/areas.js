@@ -109,5 +109,12 @@ publico.get('/sesion-red.js', (req, res) => {
   res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=600' });
   res.send(SESION_RED_JS);
 });
+// Diagnóstico temporal: qué IP ve la API del propio visitante (solo devuelve sus propias cabeceras)
+publico.get('/mi-ip', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const h = n => req.get(n) || null;
+  res.json({ req_ip: req.ip, ips: req.ips, remote: req.socket?.remoteAddress,
+    xff: h('x-forwarded-for'), cf: h('cf-connecting-ip'), tci: h('true-client-ip'), xri: h('x-real-ip') });
+});
 
 module.exports = { publico };
