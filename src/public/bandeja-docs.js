@@ -53,6 +53,14 @@
     '.qbb-docu dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 18px;margin:0}.qbb-docu dt{color:var(--qbb-tenue);font-size:12px}.qbb-docu dd{margin:0;font-weight:600;overflow-wrap:anywhere}',
     '.qbb-docu .qbb-tabla{max-height:520px;overflow:auto}.qbb-docu td{white-space:pre-line;overflow-wrap:anywhere}',
     '.qbb-nota{border-left:3px solid var(--qbb-aviso);padding:6px 12px;background:var(--qbb-suave);border-radius:0 8px 8px 0;font-size:13px}',
+    '.qbb-velo{position:fixed;inset:0;z-index:2147483000;background:rgba(15,15,25,.55);display:flex;align-items:center;justify-content:center;padding:24px 16px;animation:qbb-in .15s ease-out}',
+    '.qbb-modal{background:Canvas;color:CanvasText;width:min(1100px,100%);max-height:calc(100vh - 48px);border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.35);display:flex;flex-direction:column;min-width:0;animation:qbb-sube .18s ease-out}',
+    '.qbb-modal-cab{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--qbb-borde)}',
+    '.qbb-modal-cuerpo{overflow:auto;padding:18px 20px;display:grid;gap:14px;min-width:0;overscroll-behavior:contain}',
+    '.qbb-modal-pie{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;padding:12px 20px;border-top:1px solid var(--qbb-borde)}',
+    '.qbb-x{border:0;background:transparent;font-size:22px;line-height:1;cursor:pointer;padding:4px 8px;border-radius:8px;color:inherit}.qbb-x:hover{background:var(--qbb-suave)}',
+    '@keyframes qbb-in{from{opacity:0}}@keyframes qbb-sube{from{opacity:0;transform:translateY(8px) scale(.99)}}',
+    '@media (prefers-reduced-motion:reduce){.qbb-velo,.qbb-modal{animation:none}}',
     '.qbb-sev{font-weight:700;font-size:11px;letter-spacing:.04em;text-transform:uppercase}.qbb-sev.critico{color:#c0392b}.qbb-sev.alto{color:#d35400}.qbb-sev.medio{color:#b7950b}.qbb-sev.bajo{color:#27ae60}',
   ].join('');
   function estilos() {
@@ -90,7 +98,7 @@
           '<button type="button" class="qbb-b pri" data-accion="' + (esRev ? 'REVISA' : 'APRUEBA') + '">' + (esRev ? 'Marcar como revisado' : 'Aprobar') + '</button>' +
           '<button type="button" class="qbb-b" data-pedir="OBSERVA">Observar</button>' +
           (esRev ? '' : '<button type="button" class="qbb-b mal" data-pedir="RECHAZA">Rechazar</button>') +
-          '</div><div class="qbb-motivo" hidden></div><div class="qbb-msg"></div><div class="qbb-det" hidden></div>') +
+          '</div><div class="qbb-motivo" hidden></div><div class="qbb-msg"></div>') +
       '</article>';
   }
 
@@ -256,10 +264,47 @@
     });
   }
 
+  /* Ventana flotante con el contenido del documento */
+  function abrirModal(card, op, origen) {
+    var cod = card.dataset.cod;
+    var tit = (card.querySelector('.qbb-tit') || {}).textContent || '';
+    var principal = card.querySelector('[data-accion]'), observar = card.querySelector('[data-pedir="OBSERVA"]');
+    var velo = document.createElement('div');
+    velo.className = 'qbb qbb-velo';
+    velo.innerHTML = '<div class="qbb-modal" role="dialog" aria-modal="true" aria-labelledby="qbb-mt">' +
+      '<div class="qbb-modal-cab"><div style="min-width:0"><span class="qbb-cod">' + esc(cod) + '</span><h3 id="qbb-mt" style="margin-top:2px;overflow-wrap:anywhere">' + esc(tit) + '</h3></div>' +
+      '<button type="button" class="qbb-x" aria-label="Cerrar">&times;</button></div>' +
+      '<div class="qbb-modal-cuerpo"><p class="qbb-meta">Cargando contenido…</p></div>' +
+      '<div class="qbb-modal-pie"><button type="button" class="qbb-b" data-cerrar="1">Cerrar</button>' +
+      (observar ? '<button type="button" class="qbb-b" data-m="obs">Observar</button>' : '') +
+      (principal ? '<button type="button" class="qbb-b pri" data-m="ok">' + esc(principal.textContent) + '</button>' : '') + '</div></div>';
+    document.body.appendChild(velo);
+    var desbordeAntes = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    var cuerpo = velo.querySelector('.qbb-modal-cuerpo');
+    var cerrar = function () {
+      document.removeEventListener('keydown', tecla, true);
+      document.body.style.overflow = desbordeAntes;
+      velo.remove();
+      if (origen && origen.focus) origen.focus();
+    };
+    var tecla = function (e) { if (e.key === 'Escape') { e.stopPropagation(); cerrar(); } };
+    document.addEventListener('keydown', tecla, true);
+    velo.addEventListener('mousedown', function (e) { if (e.target === velo) cerrar(); });
+    velo.querySelector('.qbb-x').addEventListener('click', cerrar);
+    velo.querySelector('[data-cerrar]').addEventListener('click', cerrar);
+    var bOk = velo.querySelector('[data-m="ok"]'), bObs = velo.querySelector('[data-m="obs"]');
+    if (bOk) bOk.addEventListener('click', function () { cerrar(); principal.click(); });
+    if (bObs) bObs.addEventListener('click', function () { cerrar(); observar.click(); });
+    velo.querySelector('.qbb-x').focus();
+    pedir(op, '/' + encodeURIComponent(cod) + '/contenido').then(function (j) { cuerpo.innerHTML = detalle(j.data || {}); })
+      .catch(function (e) { cuerpo.innerHTML = '<p class="qbb-err">' + esc(e.message) + '</p>'; });
+  }
+
   function enlazar(el, op) {
     el.querySelectorAll('[data-recargar]').forEach(function (b) { b.addEventListener('click', function () { render(el, op); }); });
     el.querySelectorAll('.qbb-doc[data-cod]').forEach(function (card) {
-      var cod = card.dataset.cod, msg = card.querySelector('.qbb-msg'), det = card.querySelector('.qbb-det'), mot = card.querySelector('.qbb-motivo');
+      var cod = card.dataset.cod, msg = card.querySelector('.qbb-msg'), mot = card.querySelector('.qbb-motivo');
       var ocupado = function (si) { card.querySelectorAll('button').forEach(function (b) { b.disabled = si; }); };
       var actuar = function (accion, comentario) {
         ocupado(true); msg.innerHTML = '';
@@ -286,12 +331,7 @@
         });
       });
       var ver = card.querySelector('[data-ver]');
-      if (ver) ver.addEventListener('click', function () {
-        if (!det.hidden) { det.hidden = true; ver.textContent = 'Ver contenido'; return; }
-        det.hidden = false; ver.textContent = 'Ocultar contenido'; det.innerHTML = '<p class="qbb-meta">Cargando…</p>';
-        pedir(op, '/' + encodeURIComponent(cod) + '/contenido').then(function (j) { det.innerHTML = detalle(j.data || {}); })
-          .catch(function (e) { det.innerHTML = '<p class="qbb-err">' + esc(e.message) + '</p>'; });
-      });
+      if (ver) ver.addEventListener('click', function () { abrirModal(card, op, ver); });
     });
   }
 
