@@ -39,7 +39,7 @@ async function requireAuth(req, res, next) {
        vez del genérico "sesión inválida". */
     const { rows } = await pool.query(
       `SELECT s.id, s.expires_at, s.revoked_reason, s.revoked_by_ip, s.created_at,
-              s.ultima_actividad, s.inactividad_min, s.red_id, s.metodo,
+              s.ultima_actividad, s.inactividad_min, s.red_id, s.metodo, s.modulo,
               u.id AS usuario_id, u.username, u.nombre, u.apellidos, u.estado,
               r.nombre AS rol, r.nivel_acceso, u.avatar_color
        FROM sesiones s
@@ -89,6 +89,7 @@ async function requireAuth(req, res, next) {
         inactividad_min: sesion.inactividad_min,
         red_id: sesion.red_id || null,
         expires_at: sesion.expires_at,
+        modulo: sesion.modulo || null,
       },
     };
 

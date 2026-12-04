@@ -9,7 +9,18 @@ const { requireAuth } = require('../middleware/auth');
 const { listarAreas } = require('../lib/employeeArea');
 const C = require('../lib/codificacion');
 const N = require('../lib/notificar');
-const PLANTILLAS_DOCS = require('../lib/plantillas-docs.json'); // generado: scripts/generar-plantillas-docs.mjs
+const PLANTILLAS_DOCS = require('../lib/plantillas-docs.json');
+const { areaDeSesion } = require('../lib/moduloArea');
+const { canonArea } = require('../lib/employeeArea');
+/* Regla de firmas por módulo: quien no tiene restricciones (Presidente, superadmin) solo firma u
+   observa los pasos del área del módulo en el que entró. Devuelve el motivo del bloqueo o null. */
+function bloqueoPorModulo(quien, paso, req) {
+  if (!quien.superadmin || !paso) return null;
+  const area = areaDeSesion(req);
+  if (!area) return `Para firmar como ${paso.area}, entra al módulo de ${paso.area} desde el hub de QUBIRA (Módulos).`;
+  if (canonArea(area) !== canonArea(paso.area)) return `Estás en el módulo de ${area} y este paso es de ${paso.area}. Entra al módulo de ${paso.area} desde el hub de QUBIRA para firmarlo.`;
+  return null;
+} // generado: scripts/generar-plantillas-docs.mjs
 
 const router = express.Router();
 router.use(requireAuth);
@@ -136,7 +147,7 @@ router.get('/pendientes', manejar(async (req, res) => {
   for (const d of rows) {
     const ruta = await rutaDe(d.id);
     const paso = pendiente(ruta);
-    if (paso && (await C.puedeActuar(quien, paso, d)).ok) out.push(salida(d, ruta));
+    if (paso && !bloqueoPorModulo(quien, paso, req) && (await C.puedeActuar(quien, paso, d)).ok) out.push(salida(d, ruta));
   }
   const { rows: observados } = await pool.query("SELECT * FROM doc.documentos WHERE estado = 'OBSERVADO' AND lower(creado_por) = lower($1)", [req.user.username]);
   res.json({ ok: true, data: out, observados: observados.map(d => salida(d)) });
@@ -358,6 +369,8 @@ router.post('/:codigo/ruta', manejar(async (req, res) => {
     if (accion === 'RECHAZA' && paso.accion !== 'APRUEBA') throw new Rechazo(409, 'Solo quien aprueba puede rechazar; en una revisión usa «Observar»');
     const permiso = await C.puedeActuar(quien, { ...paso, accion: accion === 'OBSERVA' || accion === 'RECHAZA' ? paso.accion : accion }, d);
     if (!permiso.ok) throw new Rechazo(403, permiso.error);
+    const bloqueo = bloqueoPorModulo(quien, paso, req);
+    if (bloqueo) throw new Rechazo(403, bloqueo);
     if (['OBSERVA', 'RECHAZA'].includes(accion) && !limpio(comentario)) throw new Rechazo(400, accion === 'OBSERVA' ? 'Escribe la observación' : 'Escribe el motivo del rechazo');
     if (accion === 'OBSERVA') {
       await anotar(cli, d, quien, 'OBSERVA', { ronda: paso.ronda, orden: paso.orden, area: paso.area, comentario, motivo: permiso.motivo });

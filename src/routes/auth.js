@@ -14,6 +14,7 @@ const { encrypt: encryptField, decrypt: decryptField } = require('../lib/crypto'
 const sec = require('../lib/security');
 const pk  = require('../lib/passkeys');
 const redEmpresa = require('../lib/redEmpresa');
+const { AREA_DE_MODULO } = require('../lib/moduloArea');
 const {
   generateRegistrationOptions, verifyRegistrationResponse,
   generateAuthenticationOptions, verifyAuthenticationResponse,
@@ -65,10 +66,10 @@ async function issueSession(user, req, canal = 'web', expiresOverride = null, me
 
   await redEmpresa.ensureRedSchema();
   await pool.query(
-    `INSERT INTO sesiones (usuario_id, token, ip_address, user_agent, expires_at, canal, metodo, inactividad_min, red_id, ultima_actividad)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())`,
+    `INSERT INTO sesiones (usuario_id, token, ip_address, user_agent, expires_at, canal, metodo, inactividad_min, red_id, ultima_actividad, modulo)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), $10)`,
     [user.id, token, ip, req.headers['user-agent'] || null, expires, canal, metodo,
-     extra.inactividadMin ?? null, extra.redId ?? null]
+     extra.inactividadMin ?? null, extra.redId ?? null, extra.modulo || null]
   );
 
   const [cargo, authorized_modules, info] = await Promise.all([
@@ -84,7 +85,7 @@ async function issueSession(user, req, canal = 'web', expiresOverride = null, me
       correo: user.correo, rol: user.rol, nivel_acceso: user.nivel_acceso,
       avatar_color: user.avatar_color, cargo, authorized_modules,
       nivel_cargo: info?.nivel || null, subcargo: info?.subcargo || null,
-      sesion: { metodo, inactividad_min: extra.inactividadMin ?? null, red_id: extra.redId ?? null },
+      sesion: { metodo, inactividad_min: extra.inactividadMin ?? null, red_id: extra.redId ?? null, modulo: extra.modulo || null },
     },
   };
 }
@@ -482,7 +483,10 @@ router.post('/handoff', requireAuth, async (req, res) => {
     const code = await sec.createHandoffCode(req.user.id);
     // El panel destino hereda la política de esta sesión (red de empresa)
     await redEmpresa.ensureRedSchema();
-    await pool.query('UPDATE security.handoff_codes SET sesion_origen = $1 WHERE code = $2', [req.user.sessionId, code]);
+    // Módulo destino (lo envía el hub): el panel firma documentos como el área de ese módulo
+    const modulo = String(req.body?.modulo || '').toUpperCase();
+    await pool.query('UPDATE security.handoff_codes SET sesion_origen = $1, modulo = $2 WHERE code = $3',
+      [req.user.sessionId, AREA_DE_MODULO[modulo] ? modulo : null, code]);
     res.json({ ok: true, code });
   } catch (err) {
     res.status(500).json({ ok: false, error: 'No se pudo generar el traspaso' });
@@ -502,6 +506,8 @@ router.post('/exchange', async (req, res) => {
       `SELECT s.metodo, s.inactividad_min, s.red_id, s.expires_at
        FROM security.handoff_codes h JOIN sesiones s ON s.id = h.sesion_origen
        WHERE h.code = $1`, [String(req.body?.code || '')]);
+    const { rows: modRows } = await pool.query('SELECT modulo FROM security.handoff_codes WHERE code = $1', [String(req.body?.code || '')]);
+    const modulo = modRows[0] && AREA_DE_MODULO[modRows[0].modulo] ? modRows[0].modulo : null;
     const userId = await sec.consumeHandoffCode(req.body?.code);
     if (!userId) return res.status(401).json({ ok: false, error: 'Código de traspaso inválido o vencido' });
     /* Solo las sesiones de red de empresa traspasan su política (método,
@@ -521,9 +527,9 @@ router.post('/exchange', async (req, res) => {
 
     const { token, user: userOut } = heredaRed
       ? await issueSession(rows[0], req, 'web', null, origen.metodo, {
-          inactividadMin: origen.inactividad_min, redId: origen.red_id, expiresAt: origen.expires_at,
+          inactividadMin: origen.inactividad_min, redId: origen.red_id, expiresAt: origen.expires_at, modulo,
         })
-      : await issueSession(rows[0], req);
+      : await issueSession(rows[0], req, 'web', null, null, { modulo });
     await logSecurityEvent({ userId, path: '/api/auth/exchange', actionType: 'handoff_used', ip: sec.clientIp(req), statusCode: 200 });
     return res.json({ ok: true, token, user: userOut });
   } catch (err) {

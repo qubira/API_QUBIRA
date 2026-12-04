@@ -76,6 +76,9 @@ function ensureRedSchema() {
       ALTER TABLE sesiones ADD COLUMN IF NOT EXISTS inactividad_min INTEGER;
       ALTER TABLE sesiones ADD COLUMN IF NOT EXISTS red_id INTEGER;
       ALTER TABLE security.handoff_codes ADD COLUMN IF NOT EXISTS sesion_origen BIGINT;
+      -- Módulo por el que se entró desde el hub: define con qué área firma quien no tiene restricciones
+      ALTER TABLE security.handoff_codes ADD COLUMN IF NOT EXISTS modulo TEXT;
+      ALTER TABLE sesiones ADD COLUMN IF NOT EXISTS modulo TEXT;
     `)).catch(err => { listo = null; throw err; });
   }
   return listo;
