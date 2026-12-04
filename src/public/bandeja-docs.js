@@ -22,7 +22,7 @@
   var CSS = [
     '.qbb{--qbb-borde:rgba(127,127,140,.28);--qbb-suave:rgba(127,127,140,.08);--qbb-tenue:rgba(127,127,140,.95);--qbb-acento:#5b4fe0;--qbb-ok:#0f8f6e;--qbb-mal:#c0392b;--qbb-aviso:#b45309;',
     'color:inherit;font-size:14px;line-height:1.55;display:grid;gap:18px;min-width:0}',
-    '.qbb *{box-sizing:border-box}.qbb h3{margin:0;font-size:17px;font-weight:700}.qbb h4{margin:0;font-size:14px;font-weight:700}.qbb p{margin:0}.qbb button,.qbb textarea{font:inherit;color:inherit}',
+    '.qbb [hidden]{display:none!important}.qbb *{box-sizing:border-box}.qbb h3{margin:0;font-size:17px;font-weight:700}.qbb h4{margin:0;font-size:14px;font-weight:700}.qbb p{margin:0}.qbb button,.qbb textarea{font:inherit;color:inherit}',
     '.qbb-sub{color:var(--qbb-tenue);font-size:13px;margin-top:4px;max-width:75ch}',
     '.qbb-cab{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;justify-content:space-between}',
     '.qbb-lista{display:grid;gap:10px}.qbb-vacio{border:1px dashed var(--qbb-borde);border-radius:12px;padding:22px;text-align:center;color:var(--qbb-tenue)}',
