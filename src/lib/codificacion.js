@@ -374,7 +374,38 @@ async function personasDelArea(sigla, nivelMin, excluir) {
    2. Nadie revisa ni aprueba un documento que creó.
    3. Si en el área no hay otra persona con el nivel necesario, actúa el jefe
       inmediato según el Mapa jerárquico (GG, o ADG para DST y GG); si tampoco, ADG. */
+/* Persona indicada en el documento para el área del paso (plantillas de Documentación: «Responsables de
+   revisión»). Devuelve { id, usuario, nombre } o null si el documento no indica a nadie para esa área. */
+async function designadoDelPaso(doc, paso) {
+  if (!doc || doc.modulo !== 'DOCUMENTACION' || !doc.id_origen || !paso || !paso.area) return null;
+  const { rows } = await pool.query(
+    "SELECT datos->'responsables_revision_ids' AS ids FROM ti.informes_estado WHERE id::text = $1", [String(doc.id_origen)]
+  ).catch(() => ({ rows: [] }));
+  const ids = rows[0] && rows[0].ids;
+  if (!ids || typeof ids !== 'object') return null;
+  const clave = canonArea(paso.area);
+  const k = Object.keys(ids).find(a => canonArea(a) === clave);
+  const id = k ? Number(ids[k]) : NaN;
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const { rows: u } = await pool.query(
+    "SELECT id, username, trim(concat_ws(' ', nombre, apellidos)) AS nombre FROM usuarios WHERE id = $1", [id]
+  ).catch(() => ({ rows: [] }));
+  return u[0] ? { id: u[0].id, usuario: u[0].username, nombre: u[0].nombre || u[0].username } : null;
+}
+
 async function puedeActuar(quien, paso, doc) {
+  /* Regla de firmantes indicados: si el documento indica una persona para el área de este paso,
+     solo ella revisa, aprueba, observa o rechaza ese paso — sin excepción, ni siquiera el Presidente. */
+  const designado = await designadoDelPaso(doc, paso);
+  if (designado) {
+    if (String(designado.usuario).toLowerCase() !== String(quien.usuario).toLowerCase()) {
+      return { ok: false, error: `Este paso de ${paso.area} lo firma u observa ${designado.nombre}, la persona indicada en el documento.` };
+    }
+    if (!quien.presidente && quien.usuario.toLowerCase() === String(doc.creado_por).toLowerCase()) {
+      return { ok: false, error: 'No puedes revisar ni aprobar un documento que tú creaste.' };
+    }
+    return { ok: true, motivo: `Persona indicada en el documento para ${paso.area}` };
+  }
   // Regla fundamental: el Presidente del Directorio actúa sin restricciones (queda anotado en la ruta)
   if (quien.presidente) return { ok: true, motivo: String(quien.usuario).toLowerCase() === String(doc.creado_por).toLowerCase() ? 'Por el Presidente del Directorio (documento propio, sin segunda firma)' : 'Por el Presidente del Directorio' };
   const nivelMin = paso.nivel_min || 3;
