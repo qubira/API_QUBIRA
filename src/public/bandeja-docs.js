@@ -47,6 +47,12 @@
     '.qbb-tabla{overflow-x:auto;border:1px solid var(--qbb-borde);border-radius:10px}.qbb table{border-collapse:collapse;width:100%;font-size:13px;min-width:520px}',
     '.qbb th,.qbb td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--qbb-borde);vertical-align:top}.qbb tr:last-child td{border-bottom:0}',
     '.qbb th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--qbb-tenue);font-weight:600}',
+    '.qbb-docu{display:grid;gap:14px;min-width:0}.qbb-docu h4.qbb-h1{font-size:15.5px;margin-top:6px;padding-bottom:4px;border-bottom:1px solid var(--qbb-borde)}',
+    '.qbb-docu h5{margin:0;font-size:13.5px;font-weight:700}.qbb-docu .qbb-txt{white-space:pre-line;overflow-wrap:anywhere;max-width:90ch}',
+    '.qbb-docu ul.qbb-vin{margin:0;padding-left:20px;display:grid;gap:3px;max-width:90ch}',
+    '.qbb-docu dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 18px;margin:0}.qbb-docu dt{color:var(--qbb-tenue);font-size:12px}.qbb-docu dd{margin:0;font-weight:600;overflow-wrap:anywhere}',
+    '.qbb-docu .qbb-tabla{max-height:520px;overflow:auto}.qbb-docu td{white-space:pre-line;overflow-wrap:anywhere}',
+    '.qbb-nota{border-left:3px solid var(--qbb-aviso);padding:6px 12px;background:var(--qbb-suave);border-radius:0 8px 8px 0;font-size:13px}',
     '.qbb-sev{font-weight:700;font-size:11px;letter-spacing:.04em;text-transform:uppercase}.qbb-sev.critico{color:#c0392b}.qbb-sev.alto{color:#d35400}.qbb-sev.medio{color:#b7950b}.qbb-sev.bajo{color:#27ae60}',
   ].join('');
   function estilos() {
@@ -88,6 +94,101 @@
       '</article>';
   }
 
+  /* Documento del registro (planes, informes, memorandos…): se arma con el orden y los
+     títulos de la plantilla de ADG que envía la API (plantilla_secciones). */
+  var lleno = function (v) { return !(v == null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length)); };
+  function textoLargo(v) {
+    var lineas = String(v).split(/\r?\n/), out = '', vin = [];
+    var cerrar = function () { if (vin.length) { out += '<ul class="qbb-vin">' + vin.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>'; vin = []; } };
+    var parrafo = [];
+    var soltar = function () { if (parrafo.length) { out += '<p class="qbb-txt">' + esc(parrafo.join('\n')) + '</p>'; parrafo = []; } };
+    lineas.forEach(function (l) {
+      var m = /^\s*[-•]\s+(.*)$/.exec(l);
+      if (m) { soltar(); vin.push(m[1]); } else { cerrar(); parrafo.push(l); }
+    });
+    soltar(); cerrar();
+    return out;
+  }
+  function celda(v) { return v == null ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v)); }
+  function seccionDoc(sec, dat) {
+    var tit = function (t) { return t ? '<h5>' + esc(t) + '</h5>' : ''; };
+    if (sec.t === 'texto') {
+      if (!lleno(dat[sec.key])) return '';
+      var cuerpo = textoLargo(dat[sec.key]);
+      return '<div style="display:grid;gap:6px">' + (sec.intro ? '' : tit(sec.titulo)) + (sec.estilo === 'nota' ? '<div class="qbb-nota">' + cuerpo + '</div>' : cuerpo) + '</div>';
+    }
+    if (sec.t === 'campos') {
+      var cs = (sec.campos || []).filter(function (c) { return lleno(dat[c.key]); });
+      if (!cs.length) return '';
+      return '<div style="display:grid;gap:6px">' + (sec.intro ? '' : tit(sec.titulo)) + '<dl>' + cs.map(function (c) { return '<div><dt>' + esc(c.label) + '</dt><dd>' + esc(celda(dat[c.key])) + '</dd></div>'; }).join('') + '</dl></div>';
+    }
+    if (sec.t === 'lista') {
+      var filas = Array.isArray(dat[sec.key]) ? dat[sec.key] : [];
+      if (!filas.length) return '';
+      var cols = sec.columnas || [];
+      return '<div style="display:grid;gap:6px">' + (sec.intro ? '' : tit(sec.titulo + ' (' + filas.length + ')')) +
+        '<div class="qbb-tabla"><table><thead><tr>' + cols.map(function (c) { return '<th>' + esc(c.label) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        filas.map(function (f) { return '<tr>' + cols.map(function (c) { return '<td>' + esc(celda(f && f[c.key])) + '</td>'; }).join('') + '</tr>'; }).join('') +
+        '</tbody></table></div></div>';
+    }
+    if (sec.t === 'areas') {
+      var a = dat[sec.key];
+      if (!lleno(a)) return '';
+      return '<div style="display:grid;gap:6px">' + tit(sec.titulo) + '<p>' + esc(Array.isArray(a) ? a.join(', ') : celda(a)) + '</p></div>';
+    }
+    return '';
+  }
+  function documentoCompleto(c) {
+    var dat = c.datos || {}, secs = c.plantilla_secciones || [];
+    var html = '<div class="qbb-docu">';
+    html += '<div style="display:grid;gap:4px"><h4>' + esc(c.tipo_nombre || c.tipo || 'Documento') + ' · versión ' + esc(c.version || 1) + '</h4>' +
+      (dat.subtitulo ? '<p class="qbb-sub" style="margin:0">' + esc(dat.subtitulo) + '</p>' : '') +
+      '<p class="qbb-meta">' + [dat.asunto ? 'Asunto: ' + esc(dat.asunto) : '', dat.dirigido_a ? 'Dirigido a: ' + esc(dat.dirigido_a) : '',
+        c.clasificacion ? 'Clasificación: ' + esc(c.clasificacion) : '', c.proyecto ? 'Proyecto: ' + esc(c.proyecto) : '',
+        dat.ubicacion ? esc(dat.ubicacion) : '', c.fecha_emision ? esc(fecha(c.fecha_emision + 'T12:00:00')) : ''].filter(Boolean).join(' · ') + '</p></div>';
+    var usadas = {};
+    if (secs.length) {
+      // Un título solo se muestra si alguna de sus secciones tiene contenido
+      var grupo = null, grupos = [];
+      secs.forEach(function (s) {
+        if (s.key) usadas[s.key] = 1;
+        (s.campos || []).forEach(function (x) { usadas[x.key] = 1; });
+        if (s.t === 'titulo') { grupo = { titulo: s.titulo, partes: [] }; grupos.push(grupo); return; }
+        if (!grupo) { grupo = { titulo: '', partes: [] }; grupos.push(grupo); }
+        var h = seccionDoc(s, dat); if (h) grupo.partes.push(h);
+      });
+      grupos.forEach(function (g) { if (g.partes.length) html += (g.titulo ? '<h4 class="qbb-h1">' + esc(g.titulo) + '</h4>' : '') + g.partes.join(''); });
+    }
+    // Campos que no están en la plantilla (portada y otros): se muestran al final de forma genérica
+    var PORTADA = { subtitulo: 1, asunto: 1, dirigido_a: 1, ubicacion: 1, aviso: 1, enfoque_plan: 1, observaciones_por_area: 1, areas_participantes: 1 };
+    var resto = Object.keys(dat).filter(function (k) { return !usadas[k] && !PORTADA[k] && !/^responsable(s)?_.*(_id|_ids)$/.test(k) && !/^responsables_revision$|^responsable_envio_firma$/.test(k) && lleno(dat[k]); });
+    if (resto.length) {
+      html += '<h4 class="qbb-h1">Otros datos</h4>';
+      resto.forEach(function (k) {
+        var v = dat[k], et = k.replace(/_/g, ' ').replace(/^./, function (x) { return x.toUpperCase(); });
+        if (Array.isArray(v) && v.length && typeof v[0] === 'object') {
+          var cols = Object.keys(v[0]).map(function (x) { return { key: x, label: x.replace(/_/g, ' ') }; });
+          html += seccionDoc({ t: 'lista', key: k, titulo: et, columnas: cols }, dat);
+        } else if (typeof v === 'object' && !Array.isArray(v)) {
+          html += seccionDoc({ t: 'campos', titulo: et, campos: Object.keys(v).map(function (x) { return { key: x, label: x }; }) }, v);
+        } else {
+          html += '<div style="display:grid;gap:6px"><h5>' + esc(et) + '</h5>' + textoLargo(Array.isArray(v) ? v.join(', ') : v) + '</div>';
+        }
+      });
+    }
+    var obs = dat.observaciones_por_area || {};
+    var obsAreas = Object.keys(obs).filter(function (k) { return lleno(obs[k]); });
+    if (obsAreas.length) {
+      html += '<h4 class="qbb-h1">Observaciones por área</h4>' + obsAreas.map(function (k) { return '<div style="display:grid;gap:4px"><h5>' + esc(k) + '</h5>' + textoLargo(celda(obs[k])) + '</div>'; }).join('');
+    }
+    if (dat.responsables_revision && lleno(dat.responsables_revision)) {
+      var rr = dat.responsables_revision;
+      html += '<h4 class="qbb-h1">Responsables de revisión</h4><dl>' + Object.keys(rr).map(function (k) { return '<div><dt>' + esc(k) + '</dt><dd>' + esc(celda(rr[k])) + '</dd></div>'; }).join('') + '</dl>';
+    }
+    if (dat.aviso) html += '<div class="qbb-nota">' + textoLargo(dat.aviso) + '</div>';
+    return html + '</div>';
+  }
+
   function detalle(info) {
     var doc = info.documento || {}, c = info.contenido;
     var ruta = (doc.ruta || []).filter(function (r) { return r.accion !== 'CREA'; });
@@ -127,6 +228,8 @@
         ((c.items || []).length ? '<div class="qbb-tabla"><table><thead><tr><th>Ítem</th><th>Cant.</th><th>Precio</th><th>Subtotal</th></tr></thead><tbody>' +
           c.items.map(function (i) { return '<tr><td>' + esc(i.descripcion) + '</td><td>' + esc(i.cantidad) + '</td><td>' + din(i.precio) + '</td><td>' + din(i.subtotal) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
         '</div>';
+    } else if (c && c.clase === 'documentacion') {
+      html += documentoCompleto(c);
     } else {
       html += '<p class="qbb-sub" style="margin:0">' + (doc.enlace_externo ? 'Documento externo: <a href="' + esc(doc.enlace_externo) + '" target="_blank" rel="noopener">abrir enlace</a>.' : 'El contenido completo se ve en el módulo donde se creó.') + '</p>';
     }

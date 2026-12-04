@@ -9,6 +9,7 @@ const { requireAuth } = require('../middleware/auth');
 const { listarAreas } = require('../lib/employeeArea');
 const C = require('../lib/codificacion');
 const N = require('../lib/notificar');
+const PLANTILLAS_DOCS = require('../lib/plantillas-docs.json'); // generado: scripts/generar-plantillas-docs.mjs
 
 const router = express.Router();
 router.use(requireAuth);
@@ -192,6 +193,9 @@ router.get('/:codigo/contenido', manejar(async (req, res) => {
       clase: 'documentacion', tipo: x.tipo_doc, plantilla: x.plantilla, titulo: x.titulo, version: x.version,
       clasificacion: x.clasificacion, area_destino: x.area_destino, fecha_emision: x.fecha_emision, fecha_limite: x.fecha_limite,
       proyecto: x.proyecto, proyecto_codigo: x.proyecto_codigo, datos: x.datos || {},
+      // Orden y títulos de la plantilla de ADG, para mostrarlo igual desde otros módulos
+      plantilla_secciones: (PLANTILLAS_DOCS[x.tipo_doc] || {}).secciones || null,
+      tipo_nombre: (PLANTILLAS_DOCS[x.tipo_doc] || {}).nombre || x.tipo_doc,
     };
   }
   res.json({ ok: true, data: { documento: salida(d, ruta), contenido } });

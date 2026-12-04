@@ -1,0 +1,1459 @@
+{
+ "INF": {
+  "nombre": "Informe",
+  "secciones": [
+   {
+    "t": "texto",
+    "titulo": "Resumen ejecutivo",
+    "key": "resumen_ejecutivo"
+   },
+   {
+    "t": "texto",
+    "titulo": "Antecedentes",
+    "key": "antecedentes"
+   },
+   {
+    "t": "texto",
+    "titulo": "Objetivo y alcance",
+    "key": "objetivo_alcance"
+   },
+   {
+    "t": "texto",
+    "titulo": "Desarrollo y análisis",
+    "key": "desarrollo"
+   },
+   {
+    "t": "lista",
+    "titulo": "Hallazgos",
+    "key": "hallazgos",
+    "columnas": [
+     {
+      "key": "hallazgo",
+      "label": "Hallazgo"
+     },
+     {
+      "key": "evidencia",
+      "label": "Evidencia"
+     },
+     {
+      "key": "impacto",
+      "label": "Impacto"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Riesgos (ISO 31000)",
+    "key": "riesgos",
+    "columnas": [
+     {
+      "key": "riesgo",
+      "label": "Riesgo"
+     },
+     {
+      "key": "probabilidad",
+      "label": "Probabilidad"
+     },
+     {
+      "key": "impacto",
+      "label": "Impacto"
+     },
+     {
+      "key": "tratamiento",
+      "label": "Tratamiento / control"
+     },
+     {
+      "key": "responsable",
+      "label": "Responsable"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Conclusiones",
+    "key": "conclusiones"
+   },
+   {
+    "t": "texto",
+    "titulo": "Recomendaciones",
+    "key": "recomendacion"
+   },
+   {
+    "t": "lista",
+    "titulo": "Acciones propuestas",
+    "key": "acciones",
+    "columnas": [
+     {
+      "key": "accion",
+      "label": "Acción"
+     },
+     {
+      "key": "responsable",
+      "label": "Responsable"
+     },
+     {
+      "key": "plazo",
+      "label": "Plazo"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Respuesta esperada de la jefatura",
+    "key": "hoja_respuesta"
+   }
+  ]
+ },
+ "MEM": {
+  "nombre": "Memorando",
+  "secciones": [
+   {
+    "t": "areas",
+    "titulo": "Para (áreas destinatarias)",
+    "key": "destinatarios"
+   },
+   {
+    "t": "campos",
+    "titulo": "Datos del memorando",
+    "campos": [
+     {
+      "key": "asunto",
+      "label": "Asunto"
+     },
+     {
+      "key": "con_copia",
+      "label": "Con copia a"
+     },
+     {
+      "key": "vigencia_desde",
+      "label": "Rige desde"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Contenido",
+    "key": "cuerpo"
+   },
+   {
+    "t": "lista",
+    "titulo": "Disposiciones",
+    "key": "disposiciones",
+    "columnas": [
+     {
+      "key": "disposicion",
+      "label": "Disposición"
+     },
+     {
+      "key": "responsable",
+      "label": "Responsable"
+     },
+     {
+      "key": "plazo",
+      "label": "Plazo"
+     }
+    ]
+   }
+  ]
+ },
+ "SOL": {
+  "nombre": "Solicitud",
+  "secciones": [
+   {
+    "t": "campos",
+    "titulo": "Datos de la solicitud",
+    "campos": [
+     {
+      "key": "asunto",
+      "label": "Asunto"
+     },
+     {
+      "key": "prioridad",
+      "label": "Prioridad"
+     },
+     {
+      "key": "fecha_requerida",
+      "label": "Fecha requerida"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Justificación",
+    "key": "justificacion"
+   },
+   {
+    "t": "lista",
+    "titulo": "Detalle de lo solicitado",
+    "key": "items",
+    "columnas": [
+     {
+      "key": "descripcion",
+      "label": "Descripción"
+     },
+     {
+      "key": "cantidad",
+      "label": "Cantidad"
+     },
+     {
+      "key": "unidad",
+      "label": "Unidad"
+     },
+     {
+      "key": "observacion",
+      "label": "Observación"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Impacto si no se atiende",
+    "key": "impacto"
+   }
+  ]
+ },
+ "ACT": {
+  "nombre": "Acta",
+  "secciones": [
+   {
+    "t": "campos",
+    "titulo": "Datos de la reunión",
+    "campos": [
+     {
+      "key": "tipo_reunion",
+      "label": "Tipo"
+     },
+     {
+      "key": "modalidad",
+      "label": "Modalidad"
+     },
+     {
+      "key": "fecha_reunion",
+      "label": "Fecha"
+     },
+     {
+      "key": "hora_inicio",
+      "label": "Hora de inicio"
+     },
+     {
+      "key": "hora_fin",
+      "label": "Hora de fin"
+     },
+     {
+      "key": "lugar",
+      "label": "Lugar o enlace"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Participantes",
+    "key": "participantes",
+    "columnas": [
+     {
+      "key": "nombre",
+      "label": "Nombre"
+     },
+     {
+      "key": "area",
+      "label": "Área"
+     },
+     {
+      "key": "cargo",
+      "label": "Cargo"
+     },
+     {
+      "key": "asistencia",
+      "label": "Asistencia"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Agenda",
+    "key": "agenda",
+    "columnas": [
+     {
+      "key": "punto",
+      "label": "Punto de agenda"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Desarrollo de la reunión",
+    "key": "desarrollo"
+   },
+   {
+    "t": "lista",
+    "titulo": "Acuerdos",
+    "key": "acuerdos",
+    "columnas": [
+     {
+      "key": "acuerdo",
+      "label": "Acuerdo"
+     },
+     {
+      "key": "responsable",
+      "label": "Responsable"
+     },
+     {
+      "key": "plazo",
+      "label": "Plazo"
+     },
+     {
+      "key": "estado",
+      "label": "Estado"
+     }
+    ]
+   },
+   {
+    "t": "campos",
+    "titulo": "Siguiente reunión",
+    "campos": [
+     {
+      "key": "proxima_reunion",
+      "label": "Fecha"
+     },
+     {
+      "key": "proxima_agenda",
+      "label": "Tema previsto"
+     }
+    ]
+   }
+  ]
+ },
+ "PLN": {
+  "nombre": "Plan",
+  "secciones": [
+   {
+    "t": "titulo",
+    "titulo": "1. Resumen ejecutivo"
+   },
+   {
+    "t": "texto",
+    "titulo": "Resumen ejecutivo",
+    "key": "resumen_ejecutivo",
+    "intro": true
+   },
+   {
+    "t": "titulo",
+    "titulo": "2. Periodo del plan"
+   },
+   {
+    "t": "campos",
+    "titulo": "Periodo del plan",
+    "intro": true,
+    "campos": [
+     {
+      "key": "periodo_inicio",
+      "label": "Inicio"
+     },
+     {
+      "key": "periodo_fin",
+      "label": "Fin estimado"
+     },
+     {
+      "key": "responsable_plan",
+      "label": "Responsable del plan"
+     },
+     {
+      "key": "revision_plan",
+      "label": "Revisión"
+     }
+    ]
+   },
+   {
+    "t": "titulo",
+    "titulo": "3. Objetivo general"
+   },
+   {
+    "t": "texto",
+    "titulo": "Objetivo general",
+    "key": "objetivo_general",
+    "intro": true
+   },
+   {
+    "t": "titulo",
+    "titulo": "4. Objetivos específicos e indicadores"
+   },
+   {
+    "t": "lista",
+    "titulo": "Objetivos específicos e indicadores",
+    "key": "objetivos_especificos",
+    "intro": true,
+    "columnas": [
+     {
+      "key": "objetivo",
+      "label": "Objetivo"
+     },
+     {
+      "key": "indicador",
+      "label": "Indicador"
+     },
+     {
+      "key": "meta",
+      "label": "Meta"
+     }
+    ]
+   },
+   {
+    "t": "titulo",
+    "titulo": "5. Alcance"
+   },
+   {
+    "t": "texto",
+    "titulo": "Incluye",
+    "key": "alcance_incluye",
+    "nivel": 3
+   },
+   {
+    "t": "texto",
+    "titulo": "No incluye",
+    "key": "alcance_no_incluye",
+    "nivel": 3
+   },
+   {
+    "t": "lista",
+    "titulo": "Público objetivo",
+    "key": "publico_objetivo",
+    "nivel": 3,
+    "columnas": [
+     {
+      "key": "segmento",
+      "label": "Segmento"
+     },
+     {
+      "key": "necesidad",
+      "label": "Qué necesita o busca"
+     },
+     {
+      "key": "canal",
+      "label": "Dónde se le encuentra"
+     }
+    ]
+   },
+   {
+    "t": "titulo",
+    "titulo": "6. Punto de partida"
+   },
+   {
+    "t": "texto",
+    "titulo": "Introducción",
+    "key": "punto_partida_intro",
+    "intro": true
+   },
+   {
+    "t": "lista",
+    "titulo": "Puntos que deben cambiar",
+    "key": "punto_partida",
+    "intro": true,
+    "columnas": [
+     {
+      "key": "hoy",
+      "label": "Hoy"
+     },
+     {
+      "key": "donde",
+      "label": "Dónde está"
+     },
+     {
+      "key": "cambia",
+      "label": "Qué cambia"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Análisis FODA",
+    "key": "foda",
+    "nivel": 3,
+    "columnas": [
+     {
+      "key": "factor",
+      "label": "Factor"
+     },
+     {
+      "key": "descripcion",
+      "label": "Descripción"
+     }
+    ]
+   },
+   {
+    "t": "titulo",
+    "titulo": "7. Decisiones adoptadas y ajustes"
+   },
+   {
+    "t": "texto",
+    "titulo": "Introducción",
+    "key": "decisiones_intro",
+    "intro": true
+   },
+   {
+    "t": "lista",
+    "titulo": "Decisiones",
+    "key": "decisiones",
+    "intro": true,
+    "columnas": [
+     {
+      "key": "tema",
+      "label": "Tema"
+     },
+     {
+      "key": "decision",
+      "label": "Decisión"
+     },
+     {
+      "key": "veredicto",
+      "label": "Veredicto"
+     },
+     {
+      "key": "ajuste",
+      "label": "Ajuste incorporado"
+     }
+    ]
+   },
+   {
+    "t": "titulo",
+    "titulo": "8. Diseño de la solución"
+   },
+   {
+    "t": "texto",
+    "titulo": "Introducción",
+    "key": "diseno_intro",
+    "intro": true
+   },
+   {
+    "t": "lista",
+    "titulo": "Líneas de acción",
+    "key": "lineas_accion",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "linea",
+      "label": "Línea"
+     },
+     {
+      "key": "objetivo",
+      "label": "Objetivo"
+     },
+     {
+      "key": "frecuencia",
+      "label": "Frecuencia u horario"
+     },
+     {
+      "key": "cierre",
+      "label": "Resultado o cierre esperado"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Especificaciones y estándares",
+    "key": "especificaciones",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "aspecto",
+      "label": "Aspecto"
+     },
+     {
+      "key": "especificacion",
+      "label": "Especificación"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Etapas o temas por periodo",
+    "key": "etapas",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "periodo",
+      "label": "Periodo"
+     },
+     {
+      "key": "tema",
+      "label": "Tema"
+     },
+     {
+      "key": "enfoque",
+      "label": "Enfoque"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Fechas clave",
+    "key": "fechas_clave",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "fecha",
+      "label": "Fecha"
+     },
+     {
+      "key": "evento",
+      "label": "Qué pasa"
+     },
+     {
+      "key": "uso",
+      "label": "Cómo se aprovecha"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Calendario de publicaciones",
+    "key": "calendario",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "codigo",
+      "label": "N.º"
+     },
+     {
+      "key": "fecha",
+      "label": "Fecha"
+     },
+     {
+      "key": "hora",
+      "label": "Hora"
+     },
+     {
+      "key": "linea",
+      "label": "Línea"
+     },
+     {
+      "key": "titulo",
+      "label": "Título"
+     },
+     {
+      "key": "gancho",
+      "label": "Texto en pantalla"
+     },
+     {
+      "key": "guion",
+      "label": "Guion (voz)"
+     },
+     {
+      "key": "hashtags",
+      "label": "Hashtags"
+     },
+     {
+      "key": "estado",
+      "label": "Estado"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Hashtags y palabras clave",
+    "key": "hashtags",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "grupo",
+      "label": "Grupo o línea"
+     },
+     {
+      "key": "etiquetas",
+      "label": "Etiquetas"
+     },
+     {
+      "key": "uso",
+      "label": "Cómo se usan"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Lista de verificación",
+    "key": "checklist",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "paso",
+      "label": "Paso"
+     },
+     {
+      "key": "responsable",
+      "label": "Responsable"
+     },
+     {
+      "key": "momento",
+      "label": "Cuándo"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Estructura de países y entidades",
+    "key": "estructura",
+    "nivel": 2
+   },
+   {
+    "t": "lista",
+    "titulo": "Separación de los datos",
+    "key": "opciones_datos",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "opcion",
+      "label": "Opción"
+     },
+     {
+      "key": "como",
+      "label": "Cómo funciona"
+     },
+     {
+      "key": "evaluacion",
+      "label": "Evaluación"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Detalle de la separación",
+    "key": "separacion_practica",
+    "intro": true
+   },
+   {
+    "t": "texto",
+    "titulo": "Inicio de sesión y sesión por país",
+    "key": "sesion_pais",
+    "nivel": 2
+   },
+   {
+    "t": "texto",
+    "titulo": "Codificación de documentos",
+    "key": "codificacion",
+    "nivel": 2
+   },
+   {
+    "t": "lista",
+    "titulo": "Productos: crearlos en un país y venderlos en otro",
+    "key": "fichas_producto",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "ficha",
+      "label": "Ficha"
+     },
+     {
+      "key": "guarda",
+      "label": "Qué guarda"
+     },
+     {
+      "key": "dueno",
+      "label": "De quién es"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Flujo de productos",
+    "key": "productos_flujo",
+    "intro": true
+   },
+   {
+    "t": "lista",
+    "titulo": "Áreas corporativas y locales",
+    "key": "areas_pais",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "tipo",
+      "label": "Tipo"
+     },
+     {
+      "key": "areas",
+      "label": "Áreas"
+     },
+     {
+      "key": "funcionan",
+      "label": "Cómo funcionan"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Nota sobre las áreas",
+    "key": "areas_pais_nota",
+    "intro": true
+   },
+   {
+    "t": "texto",
+    "titulo": "Vista global consolidada",
+    "key": "vista_global",
+    "nivel": 2
+   },
+   {
+    "t": "lista",
+    "titulo": "Parámetros que cambian por país",
+    "key": "parametros_pais",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "parametro",
+      "label": "Parámetro"
+     },
+     {
+      "key": "pe",
+      "label": "Perú (PE)"
+     },
+     {
+      "key": "ar",
+      "label": "Argentina (AR)"
+     }
+    ]
+   },
+   {
+    "t": "titulo",
+    "titulo": "9. Marco legal y regulatorio"
+   },
+   {
+    "t": "lista",
+    "titulo": "Forma societaria",
+    "key": "forma_societaria",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "aspecto",
+      "label": "Aspecto"
+     },
+     {
+      "key": "sucursal",
+      "label": "Sucursal (art. 118, Ley 19.550)"
+     },
+     {
+      "key": "srl",
+      "label": "S.R.L. (recomendada)"
+     },
+     {
+      "key": "sa",
+      "label": "S.A."
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Recomendación societaria",
+    "key": "forma_societaria_texto",
+    "intro": true
+   },
+   {
+    "t": "lista",
+    "titulo": "Normas y políticas aplicables",
+    "key": "normas_aplicables",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "norma",
+      "label": "Norma o política"
+     },
+     {
+      "key": "exige",
+      "label": "Qué exige"
+     },
+     {
+      "key": "cumplimiento",
+      "label": "Cómo se cumple"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Datos personales",
+    "key": "datos_personales",
+    "nivel": 2
+   },
+   {
+    "t": "texto",
+    "titulo": "Nota",
+    "key": "datos_personales_nota",
+    "intro": true,
+    "estilo": "nota"
+   },
+   {
+    "t": "texto",
+    "titulo": "Equipos entre países, propiedad intelectual y cobros",
+    "key": "equipos_cobros",
+    "nivel": 2
+   },
+   {
+    "t": "lista",
+    "titulo": "Contratos del grupo que deben existir antes de operar",
+    "key": "contratos_grupo",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "contrato",
+      "label": "Contrato"
+     },
+     {
+      "key": "entre",
+      "label": "Entre"
+     },
+     {
+      "key": "responsable",
+      "label": "Responsable"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Autorizaciones, licencias y derechos",
+    "key": "autorizaciones",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "elemento",
+      "label": "Elemento"
+     },
+     {
+      "key": "requisito",
+      "label": "Qué se necesita"
+     },
+     {
+      "key": "estado",
+      "label": "Estado"
+     }
+    ]
+   },
+   {
+    "t": "titulo",
+    "titulo": "10. Cronograma de actividades"
+   },
+   {
+    "t": "texto",
+    "titulo": "Introducción",
+    "key": "cronograma_intro",
+    "intro": true
+   },
+   {
+    "t": "lista",
+    "titulo": "Cronograma de actividades",
+    "key": "actividades",
+    "intro": true,
+    "columnas": [
+     {
+      "key": "fase",
+      "label": "N.º"
+     },
+     {
+      "key": "actividad",
+      "label": "Actividad"
+     },
+     {
+      "key": "responsable",
+      "label": "Responsable"
+     },
+     {
+      "key": "inicio",
+      "label": "Inicio"
+     },
+     {
+      "key": "fin",
+      "label": "Fin"
+     },
+     {
+      "key": "criterio",
+      "label": "Criterio de salida"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Roles y responsabilidades",
+    "key": "roles",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "rol",
+      "label": "Rol"
+     },
+     {
+      "key": "responsable",
+      "label": "Responsable"
+     },
+     {
+      "key": "responsabilidad",
+      "label": "Responsabilidad"
+     }
+    ]
+   },
+   {
+    "t": "titulo",
+    "titulo": "11. Presupuesto"
+   },
+   {
+    "t": "texto",
+    "titulo": "Introducción",
+    "key": "presupuesto_intro",
+    "intro": true
+   },
+   {
+    "t": "lista",
+    "titulo": "Presupuesto",
+    "key": "presupuesto",
+    "intro": true,
+    "columnas": [
+     {
+      "key": "concepto",
+      "label": "Concepto"
+     },
+     {
+      "key": "monto",
+      "label": "Monto"
+     },
+     {
+      "key": "fuente",
+      "label": "Fuente"
+     }
+    ],
+    "total": "monto"
+   },
+   {
+    "t": "titulo",
+    "titulo": "12. Riesgos (ISO 31000)"
+   },
+   {
+    "t": "lista",
+    "titulo": "Riesgos (ISO 31000)",
+    "key": "riesgos",
+    "intro": true,
+    "columnas": [
+     {
+      "key": "riesgo",
+      "label": "Riesgo"
+     },
+     {
+      "key": "probabilidad",
+      "label": "Probabilidad"
+     },
+     {
+      "key": "impacto",
+      "label": "Impacto"
+     },
+     {
+      "key": "tratamiento",
+      "label": "Tratamiento / control"
+     },
+     {
+      "key": "responsable",
+      "label": "Responsable"
+     }
+    ]
+   },
+   {
+    "t": "titulo",
+    "titulo": "13. Seguimiento y control"
+   },
+   {
+    "t": "texto",
+    "titulo": "Seguimiento y control",
+    "key": "seguimiento",
+    "intro": true
+   },
+   {
+    "t": "lista",
+    "titulo": "Tablero de indicadores",
+    "key": "tablero_indicadores",
+    "nivel": 2,
+    "columnas": [
+     {
+      "key": "indicador",
+      "label": "Indicador"
+     },
+     {
+      "key": "que_indica",
+      "label": "Qué indica"
+     },
+     {
+      "key": "frecuencia",
+      "label": "Frecuencia"
+     },
+     {
+      "key": "meta",
+      "label": "Meta"
+     },
+     {
+      "key": "responsable",
+      "label": "Responsable"
+     },
+     {
+      "key": "resultado",
+      "label": "Resultado"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Aprobación de entregables",
+    "key": "aprobacion_entregables",
+    "nivel": 2
+   },
+   {
+    "t": "titulo",
+    "titulo": "14. Decisiones pendientes"
+   },
+   {
+    "t": "lista",
+    "titulo": "Decisiones pendientes",
+    "key": "decisiones_pendientes",
+    "intro": true,
+    "columnas": [
+     {
+      "key": "decision",
+      "label": "Decisión"
+     },
+     {
+      "key": "recomendacion",
+      "label": "Recomendación"
+     }
+    ]
+   }
+  ]
+ },
+ "CLG": {
+  "nombre": "Consulta legal",
+  "secciones": [
+   {
+    "t": "campos",
+    "titulo": "Datos de la consulta",
+    "campos": [
+     {
+      "key": "materia",
+      "label": "Materia"
+     },
+     {
+      "key": "urgencia",
+      "label": "Urgencia"
+     },
+     {
+      "key": "fecha_decision",
+      "label": "Fecha en que se debe decidir"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Consulta",
+    "key": "consulta"
+   },
+   {
+    "t": "texto",
+    "titulo": "Antecedentes y hechos",
+    "key": "antecedentes"
+   },
+   {
+    "t": "lista",
+    "titulo": "Preguntas concretas",
+    "key": "preguntas",
+    "columnas": [
+     {
+      "key": "pregunta",
+      "label": "Pregunta"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Documentos relacionados",
+    "key": "documentos_relacionados",
+    "columnas": [
+     {
+      "key": "documento",
+      "label": "Documento"
+     },
+     {
+      "key": "codigo",
+      "label": "Código o enlace"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Opinión de ODACL",
+    "key": "respuesta_legal"
+   },
+   {
+    "t": "texto",
+    "titulo": "Conclusión y riesgo legal",
+    "key": "conclusion_legal"
+   }
+  ]
+ },
+ "CTR": {
+  "nombre": "Contrato",
+  "secciones": [
+   {
+    "t": "campos",
+    "titulo": "Contraparte",
+    "campos": [
+     {
+      "key": "contraparte_tipo",
+      "label": "Tipo de contraparte"
+     },
+     {
+      "key": "contraparte_nombre",
+      "label": "Nombre o razón social"
+     },
+     {
+      "key": "contraparte_documento",
+      "label": "RUC / DNI"
+     },
+     {
+      "key": "contraparte_representante",
+      "label": "Representante"
+     },
+     {
+      "key": "contraparte_domicilio",
+      "label": "Domicilio"
+     }
+    ]
+   },
+   {
+    "t": "campos",
+    "titulo": "Por QUBIRA",
+    "campos": [
+     {
+      "key": "qubira_representante",
+      "label": "Representante"
+     },
+     {
+      "key": "qubira_cargo",
+      "label": "Cargo"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Objeto del contrato",
+    "key": "objeto"
+   },
+   {
+    "t": "campos",
+    "titulo": "Condiciones económicas y plazo",
+    "campos": [
+     {
+      "key": "monto",
+      "label": "Monto"
+     },
+     {
+      "key": "moneda",
+      "label": "Moneda"
+     },
+     {
+      "key": "forma_pago",
+      "label": "Forma de pago"
+     },
+     {
+      "key": "vigencia_inicio",
+      "label": "Inicio de vigencia"
+     },
+     {
+      "key": "vigencia_fin",
+      "label": "Fin de vigencia"
+     },
+     {
+      "key": "penalidad",
+      "label": "Penalidad"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Cláusulas",
+    "key": "clausulas",
+    "columnas": [
+     {
+      "key": "titulo",
+      "label": "Título"
+     },
+     {
+      "key": "texto",
+      "label": "Texto"
+     }
+    ]
+   }
+  ]
+ },
+ "CST": {
+  "nombre": "Constancia",
+  "secciones": [
+   {
+    "t": "campos",
+    "titulo": "Persona",
+    "campos": [
+     {
+      "key": "persona_nombre",
+      "label": "Nombres y apellidos"
+     },
+     {
+      "key": "persona_documento",
+      "label": "DNI / CE"
+     },
+     {
+      "key": "cargo",
+      "label": "Cargo o rol"
+     },
+     {
+      "key": "area_persona",
+      "label": "Área"
+     },
+     {
+      "key": "modalidad",
+      "label": "Modalidad"
+     },
+     {
+      "key": "fecha_inicio",
+      "label": "Desde"
+     },
+     {
+      "key": "fecha_fin",
+      "label": "Hasta (vacío = a la fecha)"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Finalidad",
+    "key": "finalidad"
+   },
+   {
+    "t": "texto",
+    "titulo": "Texto de la constancia (opcional)",
+    "key": "texto_constancia"
+   }
+  ]
+ },
+ "PRF": {
+  "nombre": "Proforma",
+  "secciones": [
+   {
+    "t": "campos",
+    "titulo": "Cliente",
+    "campos": [
+     {
+      "key": "cliente_nombre",
+      "label": "Cliente"
+     },
+     {
+      "key": "cliente_documento",
+      "label": "RUC / DNI"
+     },
+     {
+      "key": "cliente_contacto",
+      "label": "Contacto"
+     },
+     {
+      "key": "moneda",
+      "label": "Moneda"
+     },
+     {
+      "key": "validez_dias",
+      "label": "Validez (días)"
+     },
+     {
+      "key": "plazo_entrega",
+      "label": "Plazo de entrega"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Ítems",
+    "key": "items",
+    "columnas": [
+     {
+      "key": "descripcion",
+      "label": "Descripción"
+     },
+     {
+      "key": "cantidad",
+      "label": "Cantidad"
+     },
+     {
+      "key": "precio",
+      "label": "Precio unitario"
+     }
+    ],
+    "total": "proforma"
+   },
+   {
+    "t": "campos",
+    "titulo": "Impuestos y descuento",
+    "campos": [
+     {
+      "key": "incluye_igv",
+      "label": "Los precios incluyen IGV"
+     },
+     {
+      "key": "descuento_pct",
+      "label": "Descuento (%)"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Condiciones comerciales",
+    "key": "condiciones"
+   }
+  ]
+ },
+ "FMT": {
+  "nombre": "Formato",
+  "secciones": [
+   {
+    "t": "texto",
+    "titulo": "Propósito",
+    "key": "proposito"
+   },
+   {
+    "t": "campos",
+    "titulo": "Uso",
+    "campos": [
+     {
+      "key": "ambito",
+      "label": "Área o proceso que lo usa"
+     },
+     {
+      "key": "frecuencia",
+      "label": "Frecuencia de uso"
+     }
+    ]
+   },
+   {
+    "t": "lista",
+    "titulo": "Campos del formato",
+    "key": "campos_formato",
+    "columnas": [
+     {
+      "key": "campo",
+      "label": "Campo"
+     },
+     {
+      "key": "descripcion",
+      "label": "Descripción"
+     },
+     {
+      "key": "tipo_dato",
+      "label": "Tipo de dato"
+     },
+     {
+      "key": "obligatorio",
+      "label": "Obligatorio"
+     }
+    ]
+   },
+   {
+    "t": "texto",
+    "titulo": "Instrucciones de llenado",
+    "key": "instrucciones"
+   }
+  ]
+ }
+}
