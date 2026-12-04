@@ -153,6 +153,31 @@ router.get('/pendientes', manejar(async (req, res) => {
   res.json({ ok: true, data: out, observados: observados.map(d => salida(d)) });
 }));
 
+/* Historial del área: documentos que ya pasaron por ella (revisó, aprobó, observó o rechazó).
+   El área es la del módulo en el que se entró (Presidente/superadmin) o la del cargo de la persona. */
+router.get('/historial', manejar(async (req, res) => {
+  const quien = await C.quienEs(req.user);
+  const area = (quien.superadmin && areaDeSesion(req)) || quien.sigla;
+  if (!area) return res.json({ ok: true, area: null, data: [] });
+  const clave = canonArea(area);
+  const { rows: pasos } = await pool.query(`SELECT r.* FROM doc.ruta r
+     WHERE r.fecha IS NOT NULL AND r.accion IN ('REVISA','APRUEBA','OBSERVA','RECHAZA','ARCHIVA')
+       AND r.fecha > now() - interval '2 years' ORDER BY r.fecha DESC`);
+  const delArea = pasos.filter(p => canonArea(p.area) === clave);
+  const ultimo = new Map();
+  for (const p of delArea) if (!ultimo.has(String(p.documento_id))) ultimo.set(String(p.documento_id), p);
+  const ids = [...ultimo.keys()].slice(0, 200);
+  if (!ids.length) return res.json({ ok: true, area, data: [] });
+  const { rows: docs } = await pool.query("SELECT * FROM doc.documentos WHERE id = ANY($1::bigint[]) AND estado <> 'BORRADOR'", [ids]);
+  const { rows: rutas } = await pool.query('SELECT * FROM doc.ruta WHERE documento_id = ANY($1::bigint[]) ORDER BY ronda, orden, id', [ids]);
+  const out = docs.map(d => {
+    const ruta = rutas.filter(r => String(r.documento_id) === String(d.id));
+    const p = ultimo.get(String(d.id));
+    return { ...salida(d, ruta), paso_area: { accion: p.accion, area: p.area, fecha: p.fecha, usuario: p.usuario, usuario_nombre: p.usuario_nombre, usuario_cargo: p.usuario_cargo, comentario: p.comentario } };
+  }).sort((a, b) => new Date(b.paso_area.fecha) - new Date(a.paso_area.fecha));
+  res.json({ ok: true, area, data: out });
+}));
+
 router.get('/por-codigo/:codigo', manejar(async (req, res) => {
   const quien = await C.quienEs(req.user);
   const d = await docPorCodigo(req.params.codigo);

@@ -49,6 +49,16 @@
     '@media (max-width:900px){.qbb-doc{grid-template-columns:auto minmax(0,1fr)}.qbb-acc{grid-column:1/-1;justify-content:flex-start;padding-top:6px;border-top:1px solid var(--qbb-borde);margin-top:4px}}',
     '@media (max-width:520px){.qbb-doc{grid-template-columns:1fr;padding:14px 14px 14px 18px}.qbb-ico{display:none}.qbb-acc .qbb-b{flex:1 1 auto;justify-content:center}.qbb-acc .qbb-b.pri{flex-basis:100%;order:-1}}',
     '.qbb-fila{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}',
+    '.qbb-tabs{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--qbb-borde);border-radius:11px;background:var(--qbb-suave);justify-self:start}',
+    '.qbb-tabs button{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:7px;padding:6px 14px;border-radius:8px;font-weight:600;font-size:13px;color:var(--qbb-tenue);transition:background .15s,color .15s}',
+    '.qbb-tabs button:hover{color:inherit}.qbb-tabs button[aria-selected=true]{background:Canvas;color:inherit;box-shadow:0 1px 3px rgba(30,30,60,.12)}',
+    '.qbb-tabs button:focus-visible{outline:2px solid var(--qbb-acento);outline-offset:1px}.qbb-tabs b{font-size:11.5px;min-width:18px;text-align:center;border-radius:999px;padding:0 6px;background:var(--qbb-acento);color:#fff;font-variant-numeric:tabular-nums}',
+    '.qbb-buscar{display:flex;align-items:center;gap:7px;border:1px solid var(--qbb-borde);border-radius:9px;padding:6px 11px;background:Canvas;color:var(--qbb-tenue);min-width:min(260px,100%)}.qbb-buscar:focus-within{border-color:var(--qbb-acento)}',
+    '.qbb-buscar input{all:unset;flex:1;min-width:0;font-size:13px;color:CanvasText}',
+    '.qbb-doc.hist::before{background:var(--qbb-ok)}.qbb-doc.hist .qbb-ico{background:rgba(15,143,110,.1);color:var(--qbb-ok)}.qbb-doc.hist.h-obs::before{background:var(--qbb-aviso)}.qbb-doc.hist.h-obs .qbb-ico{background:rgba(180,83,9,.1);color:var(--qbb-aviso)}.qbb-doc.hist.h-mal::before{background:var(--qbb-mal)}.qbb-doc.hist.h-mal .qbb-ico{background:rgba(192,57,43,.1);color:var(--qbb-mal)}',
+    '.qbb-paso.ok{background:var(--qbb-ok)}.qbb-paso.av{background:var(--qbb-aviso)}.qbb-paso.mal{background:var(--qbb-mal)}',
+    '.qbb-est{font-size:11.5px;font-weight:600;border-radius:999px;padding:1px 9px;border:1px solid var(--qbb-borde);color:var(--qbb-tenue)}.qbb-est.ok{color:var(--qbb-ok);border-color:rgba(15,143,110,.45)}.qbb-est.ruta{color:var(--qbb-acento);border-color:rgba(91,79,224,.45)}.qbb-est.av{color:var(--qbb-aviso);border-color:rgba(180,83,9,.45)}.qbb-est.mal{color:var(--qbb-mal);border-color:rgba(192,57,43,.45)}',
+    '.qbb-coment{margin:0;border-left:3px solid var(--qbb-borde);padding:4px 10px;font-size:13px;color:var(--qbb-tenue);white-space:pre-line;overflow-wrap:anywhere}',
     '.qbb-cod{font:600 12.5px ui-monospace,Consolas,monospace;color:var(--qbb-acento)}',
     '.qbb-paso{display:inline-block;font-weight:700;font-size:10.5px;line-height:18px;letter-spacing:.06em;text-transform:uppercase;border-radius:4px;padding:0 6px;background:var(--qbb-acento);color:#fff}',
     '.qbb-paso.rev{background:transparent;color:var(--qbb-acento);border:1px solid var(--qbb-acento)}',
@@ -198,6 +208,40 @@
         '<button type="button" class="qbb-b pri" data-accion="' + (esRev ? 'REVISA' : 'APRUEBA') + '">' + svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 16) + (esRev ? 'Marcar como revisado' : 'Aprobar') + '</button>' +
         '</div>') +
       '</article>';
+  }
+
+
+  var ESTADO_CLASE = { 'VIGENTE': 'ok', 'ACEPTADA': 'ok', 'APROBADO': 'ok', 'EN RUTA': 'ruta', 'OBSERVADO': 'av', 'RECHAZADO': 'mal', 'ANULADO': 'mal' };
+  function tarjetaHist(d) {
+    var p = d.paso_area || {};
+    var tono = p.accion === 'OBSERVA' ? 'av' : p.accion === 'RECHAZA' ? 'mal' : 'ok';
+    var tipoNom = NOMBRE_TIPO[d.tipo] || d.tipo || '';
+    var hecho = HECHO[p.accion] || p.accion || '';
+    var quienF = p.usuario_nombre || p.usuario || '';
+    var buscar = [d.codigo, d.titulo, d.area, tipoNom, quienF, d.estado].join(' ').toLowerCase();
+    return '<article class="qbb-doc hist' + (tono === 'av' ? ' h-obs' : tono === 'mal' ? ' h-mal' : '') + '" data-cod="' + esc(d.codigo) + '" data-buscar="' + esc(buscar) + '" data-pie="' + esc(p.area + ' ' + hecho.toLowerCase() + ' este documento el ' + fecha(p.fecha) + (quienF ? ' · ' + quienF : '')) + '">' +
+      '<div class="qbb-ico">' + svg(iconoTipo(d.tipo), 22) + '</div>' +
+      '<div class="qbb-cuerpo">' +
+        '<div class="qbb-fila"><span class="qbb-cod">' + esc(d.codigo) + '</span>' +
+        '<span class="qbb-paso ' + tono + '">' + esc(hecho) + '</span><span class="qbb-como">como ' + esc(p.area) + '</span>' +
+        '<span class="qbb-est ' + (ESTADO_CLASE[d.estado] || '') + '" title="Estado actual del documento">' + esc(String(d.estado || '').toLowerCase()) + '</span></div>' +
+        '<button type="button" class="qbb-tit" data-ver="1">' + esc(d.titulo) + '</button>' +
+        '<div class="qbb-meta">' +
+          '<span>' + svg('<path d="M4 20V9l8-5 8 5v11"/><path d="M9 20v-6h6v6"/>', 14) + esc(d.area) + '</span>' +
+          '<span>' + svg('<path d="M7 3.5h7l4.5 4.5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15.5a1 1 0 0 1 1-1z"/>', 14) + esc(tipoNom) + '</span>' +
+          (quienF ? '<span title="' + esc(p.usuario_cargo || '') + '">' + svg('<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.2-3.6 4-5 7-5s5.8 1.4 7 5"/>', 14) + esc(quienF) + '</span>' : '') +
+          '<span title="' + esc(new Date(p.fecha).toLocaleString('es-PE')) + '">' + svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', 14) + esc(fecha(p.fecha)) + ' · ' + esc(haceCuanto(p.fecha)) + '</span>' +
+        '</div>' +
+        (p.comentario ? '<p class="qbb-coment">' + esc(p.comentario) + '</p>' : '') +
+        progreso(d) +
+      '</div>' +
+      '<div class="qbb-acc"><button type="button" class="qbb-b" data-ver="1">' + svg('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>', 16) + 'Ver contenido</button></div>' +
+      '</article>';
+  }
+  function pestanas(vista, nPend) {
+    return '<div class="qbb-tabs" role="tablist">' +
+      '<button type="button" role="tab" data-vista="pend" aria-selected="' + (vista !== 'hist') + '">Pendientes' + (nPend ? '<b>' + nPend + '</b>' : '') + '</button>' +
+      '<button type="button" role="tab" data-vista="hist" aria-selected="' + (vista === 'hist') + '">Historial</button></div>';
   }
 
 
@@ -368,11 +412,13 @@
     if (!el) return;
     op = op || {};
     estilos();
-    el.innerHTML = '<div class="qbb"><div class="qbb-vacio">Cargando tus pendientes…</div></div>';
+    if (op._vista === 'hist') return renderHist(el, op);
+    el.innerHTML = '<div class="qbb">' + pestanas('pend', op._nPend) + '<div class="qbb-vacio">Cargando tus pendientes…</div></div>';
     pedir(op, '/pendientes').then(function (j) {
       var pend = j.data || [], obs = j.observados || [];
       var nRev = pend.filter(function (d) { return (d.pendiente || {}).accion === 'REVISA'; }).length, nApr = pend.length - nRev;
-      el.innerHTML = '<div class="qbb">' +
+      op._nPend = pend.length;
+      el.innerHTML = '<div class="qbb">' + pestanas('pend', pend.length) +
         '<div class="qbb-cab"><div><h3>Pendientes de revisar o aprobar</h3><p class="qbb-sub">Documentos del registro en los que le toca actuar a tu área y nivel. Nadie aprueba lo que creó.</p></div>' +
         '<div class="qbb-cab-der"><div class="qbb-cifras-cab">' +
           '<span><b>' + nRev + '</b> por revisar</span><span><b>' + nApr + '</b> por aprobar</span>' + (obs.length ? '<span class="obs"><b>' + obs.length + '</b> observados</span>' : '') + '</div>' +
@@ -384,6 +430,33 @@
       enlazar(el, op);
     }).catch(function (e) {
       el.innerHTML = '<div class="qbb"><div class="qbb-vacio"><p class="qbb-err">' + esc(e.message) + '</p><p style="margin-top:10px"><button type="button" class="qbb-b" data-recargar="1">Reintentar</button></p></div></div>';
+      enlazar(el, op);
+    });
+  }
+
+  function renderHist(el, op) {
+    el.innerHTML = '<div class="qbb">' + pestanas('hist', op._nPend) + '<div class="qbb-vacio">Cargando el historial…</div></div>';
+    pedir(op, '/historial').then(function (j) {
+      var docs = j.data || [], area = j.area || 'tu área';
+      var cuenta = function (a) { return docs.filter(function (d) { return (d.paso_area || {}).accion === a; }).length; };
+      el.innerHTML = '<div class="qbb">' + pestanas('hist', op._nPend) +
+        '<div class="qbb-cab"><div><h3>Historial de ' + esc(area) + '</h3><p class="qbb-sub">Documentos que ya pasaron por ' + esc(area) + ': lo que revisó, aprobó, observó o rechazó, con quién y cuándo. El estado muestra cómo sigue cada documento.</p></div>' +
+        '<div class="qbb-cab-der"><div class="qbb-cifras-cab"><span><b>' + cuenta('REVISA') + '</b> revisados</span><span><b>' + cuenta('APRUEBA') + '</b> aprobados</span>' +
+          (cuenta('OBSERVA') ? '<span class="obs"><b>' + cuenta('OBSERVA') + '</b> observados</span>' : '') + (cuenta('RECHAZA') ? '<span class="obs"><b>' + cuenta('RECHAZA') + '</b> rechazados</span>' : '') + '</div>' +
+          '<button type="button" class="qbb-b" data-recargar="1">' + svg('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>', 16) + 'Actualizar</button></div></div>' +
+        (docs.length > 3 ? '<label class="qbb-buscar">' + svg('<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>', 16) + '<input type="search" placeholder="Buscar por código, título, área o persona" aria-label="Buscar en el historial"></label>' : '') +
+        '<div class="qbb-lista">' + (docs.length ? docs.map(tarjetaHist).join('') + '<div class="qbb-vacio" data-nada hidden><b>Sin coincidencias</b><span>Ningún documento del historial coincide con la búsqueda.</span></div>' :
+          '<div class="qbb-vacio"><div class="qbb-vacio-ico">' + svg('<path d="M4 6h16M4 12h16M4 18h10"/>', 24) + '</div><b>Aún no hay historial</b><span>Cuando ' + esc(area) + ' revise, apruebe u observe un documento, quedará registrado aquí.</span></div>') + '</div>' +
+        '</div>';
+      var inp = el.querySelector('.qbb-buscar input');
+      if (inp) inp.addEventListener('input', function () {
+        var q = inp.value.trim().toLowerCase(), n = 0;
+        el.querySelectorAll('.qbb-doc.hist').forEach(function (c) { var si = !q || c.dataset.buscar.indexOf(q) >= 0; c.hidden = !si; if (si) n++; });
+        el.querySelector('[data-nada]').hidden = n > 0;
+      });
+      enlazar(el, op);
+    }).catch(function (e) {
+      el.innerHTML = '<div class="qbb">' + pestanas('hist', op._nPend) + '<div class="qbb-vacio"><p class="qbb-err">' + esc(e.message) + '</p><p style="margin-top:10px"><button type="button" class="qbb-b" data-recargar="1">Reintentar</button></p></div></div>';
       enlazar(el, op);
     });
   }
@@ -402,7 +475,7 @@
       '<h3 id="qbb-mt">' + esc(tit) + '</h3><p class="qbb-meta">' + esc(meta) + '</p></div>' +
       '<button type="button" class="qbb-x" aria-label="Cerrar"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9m0-9l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>' +
       '<div class="qbb-modal-cuerpo"><div class="qbb-cargando" aria-label="Cargando contenido"><i style="width:40%"></i><i></i><i style="width:92%"></i><i style="width:78%"></i><i style="width:60%"></i></div></div>' +
-      '<div class="qbb-modal-pie">' + (paso ? '<span class="qbb-pie-info"><b>' + esc(paso) + '</b> este documento</span>' : '<span></span>') +
+      '<div class="qbb-modal-pie">' + (card.dataset.pie ? '<span class="qbb-pie-info">' + esc(card.dataset.pie) + '</span>' : paso ? '<span class="qbb-pie-info"><b>' + esc(paso) + '</b> este documento</span>' : '<span></span>') +
       '<div class="qbb-acc"><button type="button" class="qbb-b" data-cerrar="1">Cerrar</button>' +
       (observar ? '<button type="button" class="qbb-b" data-m="obs">Observar</button>' : '') +
       (principal ? '<button type="button" class="qbb-b pri" data-m="ok">' + esc(principal.textContent) + '</button>' : '') + '</div></div></div>';
@@ -467,6 +540,7 @@
 
   function enlazar(el, op) {
     el.querySelectorAll('[data-recargar]').forEach(function (b) { b.addEventListener('click', function () { render(el, op); }); });
+    el.querySelectorAll('[data-vista]').forEach(function (b) { b.addEventListener('click', function () { if ((op._vista || 'pend') !== b.dataset.vista) { op._vista = b.dataset.vista; render(el, op); } }); });
     el.querySelectorAll('.qbb-doc[data-cod]').forEach(function (card) {
       var cod = card.dataset.cod, msg = card.querySelector('.qbb-msg'), mot = card.querySelector('.qbb-motivo');
       var ocupado = function (si) { card.querySelectorAll('button').forEach(function (b) { b.disabled = si; }); };
