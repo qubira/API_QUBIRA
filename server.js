@@ -118,10 +118,30 @@ const masterPasswordLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+/* Límite general. Toda la oficina sale por la misma IP pública (y desde que se usa la IP real,
+   CF-Connecting-IP, todas sus peticiones contaban juntas), así que se cuenta por sesión:
+   cada persona tiene su propio cupo. Sin sesión se cuenta por IP. Un tope alto por IP evita
+   que alguien se lo salte inventando tokens distintos. */
+const cryptoRL = require('crypto');
+const claveSesion = req => {
+  const h = req.headers.authorization || '';
+  return h.startsWith('Bearer ') && h.length > 20 ? 's:' + cryptoRL.createHash('sha256').update(h.slice(7)).digest('hex').slice(0, 32) : null;
+};
 const apiLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
-  max: 120,
+  max: req => (claveSesion(req) ? 600 : 300),
+  keyGenerator: req => claveSesion(req) || 'ip:' + req.ip,
   message: { ok: false, error: 'Demasiadas peticiones' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+const ipTopeLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 3000,
+  keyGenerator: req => 'ip:' + req.ip,
+  message: { ok: false, error: 'Demasiadas peticiones desde esta red' },
+  standardHeaders: false,
+  legacyHeaders: false,
 });
 
 /* ============================================================
@@ -138,7 +158,7 @@ app.use('/api/auth/red/login',                rateLimit({
   message: { ok: false, error: 'Demasiados intentos. Espera 15 minutos.' },
 }));
 app.use('/api/soporte/master-password/verify', masterPasswordLimiter);
-app.use('/api',                               apiLimiter);
+app.use('/api',                               ipTopeLimiter, apiLimiter);
 
 app.use('/api/auth',       authRouter);
 app.use('/api/soporte',    soporteRouter);
