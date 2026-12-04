@@ -25,16 +25,33 @@
     '.qbb [hidden]{display:none!important}.qbb *{box-sizing:border-box}.qbb h3{margin:0;font-size:17px;font-weight:700}.qbb h4{margin:0;font-size:14px;font-weight:700}.qbb p{margin:0}.qbb button,.qbb textarea{font:inherit;color:inherit}',
     '.qbb-sub{color:var(--qbb-tenue);font-size:13px;margin-top:4px;max-width:75ch}',
     '.qbb-cab{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;justify-content:space-between}',
-    '.qbb-lista{display:grid;gap:10px}.qbb-vacio{border:1px dashed var(--qbb-borde);border-radius:12px;padding:22px;text-align:center;color:var(--qbb-tenue)}',
-    '.qbb-doc{border:1px solid var(--qbb-borde);border-radius:12px;padding:14px 16px;display:grid;gap:10px;min-width:0}',
+    '.qbb-lista{display:grid;gap:12px}',
+    '.qbb-vacio{border:1px dashed var(--qbb-borde);border-radius:14px;padding:34px 22px;text-align:center;color:var(--qbb-tenue);display:grid;gap:6px;justify-items:center}.qbb-vacio b{color:inherit;font-size:15px}.qbb-vacio>span{max-width:46ch}',
+    '.qbb-vacio-ico{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:rgba(15,143,110,.1);color:var(--qbb-ok);margin-bottom:4px}',
+    '.qbb-cab-der{display:flex;flex-wrap:wrap;gap:10px;align-items:center}',
+    '.qbb-cifras-cab{display:flex;gap:6px;flex-wrap:wrap}.qbb-cifras-cab span{font-size:12.5px;color:var(--qbb-tenue);background:Canvas;border:1px solid var(--qbb-borde);border-radius:999px;padding:3px 11px}.qbb-cifras-cab b{color:var(--qbb-acento);font-variant-numeric:tabular-nums;margin-right:2px}.qbb-cifras-cab .obs b{color:var(--qbb-aviso)}',
+    '.qbb-doc{position:relative;background:Canvas;border:1px solid var(--qbb-borde);border-radius:14px;padding:16px 18px 16px 20px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 16px;align-items:center;min-width:0;overflow:hidden;transition:border-color .15s,box-shadow .2s,transform .2s}',
+    '.qbb-doc::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--qbb-acento)}.qbb-doc.rev::before{background:linear-gradient(#8b7cf6,#5b4fe0)}.qbb-doc.obs::before{background:var(--qbb-aviso)}',
+    '.qbb-doc:hover{border-color:rgba(91,79,224,.45);box-shadow:0 8px 24px rgba(30,30,60,.08)}',
+    '.qbb-ico{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;background:rgba(91,79,224,.1);color:var(--qbb-acento);align-self:start}.qbb-doc.obs .qbb-ico{background:rgba(180,83,9,.1);color:var(--qbb-aviso)}',
+    '.qbb-cuerpo{display:grid;gap:7px;min-width:0}',
+    '.qbb-como{font-size:12px;color:var(--qbb-tenue)}',
+    '.qbb-paso.obs{background:transparent;color:var(--qbb-aviso);border:1px solid var(--qbb-aviso)}',
+    '.qbb .qbb-tit{all:unset;font-weight:700;font-size:15.5px;line-height:1.35;min-width:0;overflow-wrap:anywhere;cursor:pointer;color:inherit;text-wrap:pretty}.qbb-tit:not([disabled]):hover{color:var(--qbb-acento);text-decoration:underline;text-underline-offset:3px}.qbb-tit[disabled]{cursor:default}',
+    '.qbb-tit:focus-visible{outline:2px solid var(--qbb-acento);outline-offset:3px;border-radius:4px}',
+    '.qbb-meta{color:var(--qbb-tenue);font-size:12.5px;display:flex;flex-wrap:wrap;gap:4px 14px}.qbb-meta span{display:inline-flex;align-items:center;gap:5px}.qbb-meta svg{opacity:.75}',
+    '.qbb-prog{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--qbb-tenue);margin-top:2px}',
+    '.qbb-prog-barra{display:flex;gap:3px;width:min(220px,40vw)}.qbb-prog-barra i{flex:1;height:5px;border-radius:3px;background:rgba(127,127,140,.22)}.qbb-prog-barra i.hecho{background:var(--qbb-ok)}.qbb-prog-barra i.actual{background:var(--qbb-acento)}',
+    '.qbb-acc{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-self:center}',
+    '.qbb-b{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--qbb-borde);background:Canvas;border-radius:9px;padding:7px 13px;font-weight:600;font-size:13px;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s;white-space:nowrap}',
+    '.qbb-b.pri{box-shadow:0 2px 8px rgba(91,79,224,.28)}.qbb-b.pri:hover{background:#4b3fd0;border-color:#4b3fd0}',
+    '.qbb-doc .qbb-motivo,.qbb-doc .qbb-msg:not(:empty){grid-column:auto}',
+    '@media (max-width:900px){.qbb-doc{grid-template-columns:auto minmax(0,1fr)}.qbb-acc{grid-column:1/-1;justify-content:flex-start;padding-top:6px;border-top:1px solid var(--qbb-borde);margin-top:4px}}',
+    '@media (max-width:520px){.qbb-doc{grid-template-columns:1fr;padding:14px 14px 14px 18px}.qbb-ico{display:none}.qbb-acc .qbb-b{flex:1 1 auto;justify-content:center}.qbb-acc .qbb-b.pri{flex-basis:100%;order:-1}}',
     '.qbb-fila{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}',
     '.qbb-cod{font:600 12.5px ui-monospace,Consolas,monospace;color:var(--qbb-acento)}',
-    '.qbb-tit{font-weight:600;font-size:14.5px;min-width:0;overflow-wrap:anywhere}',
-    '.qbb-meta{color:var(--qbb-tenue);font-size:12.5px}',
     '.qbb-paso{display:inline-block;font-weight:700;font-size:10.5px;line-height:18px;letter-spacing:.06em;text-transform:uppercase;border-radius:4px;padding:0 6px;background:var(--qbb-acento);color:#fff}',
     '.qbb-paso.rev{background:transparent;color:var(--qbb-acento);border:1px solid var(--qbb-acento)}',
-    '.qbb-acc{display:flex;flex-wrap:wrap;gap:8px}',
-    '.qbb-b{border:1px solid var(--qbb-borde);background:transparent;border-radius:8px;padding:6px 13px;font-weight:600;font-size:13px;cursor:pointer}',
     '.qbb-b:hover{border-color:var(--qbb-acento)}.qbb-b:disabled{opacity:.55;cursor:wait}',
     '.qbb-b.pri{background:var(--qbb-acento);border-color:var(--qbb-acento);color:#fff}.qbb-b.mal{color:var(--qbb-mal);border-color:var(--qbb-mal)}',
     '.qbb-b:focus-visible,.qbb textarea:focus-visible{outline:2px solid var(--qbb-acento);outline-offset:2px}',
@@ -129,24 +146,60 @@
     });
   }
 
+  var NOMBRE_TIPO = { PLN: 'Plan', INF: 'Informe', MEM: 'Memorando', ACT: 'Acta', SOL: 'Solicitud', CTR: 'Contrato', PRF: 'Proforma', CLG: 'Consulta legal', CST: 'Constancia', FMT: 'Formato' };
+  var ICONO = {
+    doc: '<path d="M7 3.5h7l4.5 4.5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15.5a1 1 0 0 1 1-1z"/><path d="M14 3.5V8h4.5M9 12.5h6M9 16h6"/>',
+    flag: '<path d="M6 21V4"/><path d="M6 4.5h10.5l-2 3.75 2 3.75H6"/>',
+    acta: '<path d="M9 4h6v3H9z"/><path d="M8 5.5H6.5a1 1 0 0 0-1 1V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V6.5a1 1 0 0 0-1-1H16"/><path d="M9 13l2 2 4-4"/>',
+    money: '<rect x="3.5" y="6" width="17" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>',
+  };
+  var iconoTipo = function (t) { return t === 'PLN' ? ICONO.flag : t === 'ACT' ? ICONO.acta : t === 'PRF' ? ICONO.money : ICONO.doc; };
+  var svg = function (path, tam) { return '<svg width="' + (tam || 20) + '" height="' + (tam || 20) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>'; };
+  function haceCuanto(f) {
+    var d = new Date(f); if (!f || isNaN(d)) return '';
+    var dias = Math.floor((Date.now() - d.getTime()) / 86400000);
+    return dias <= 0 ? 'hoy' : dias === 1 ? 'hace 1 día' : 'hace ' + dias + ' días';
+  }
+  function progreso(d) {
+    var ruta = (d.ruta || []).filter(function (r) { return r.accion !== 'CREA'; });
+    if (!ruta.length) return '';
+    var hechos = ruta.filter(function (r) { return !!r.fecha; }).length, actual = -1;
+    ruta.some(function (r, i) { if (!r.fecha) { actual = i; return true; } return false; });
+    var sigue = actual >= 0 && actual + 1 < ruta.length ? ruta[actual + 1] : null;
+    return '<div class="qbb-prog" title="' + esc(ruta.map(function (r) { return r.area + ' ' + (r.fecha ? '✓' : '·'); }).join('  ')) + '">' +
+      '<div class="qbb-prog-barra" aria-hidden="true">' + ruta.map(function (r, i) { return '<i class="' + (r.fecha ? 'hecho' : i === actual ? 'actual' : '') + '"></i>'; }).join('') + '</div>' +
+      '<span>Paso ' + (actual >= 0 ? actual + 1 : hechos) + ' de ' + ruta.length + (sigue ? ' · luego ' + esc(sigue.area) : actual === ruta.length - 1 ? ' · último paso' : '') + '</span></div>';
+  }
   function tarjeta(d, observado) {
     var p = d.pendiente || {};
     var esRev = p.accion === 'REVISA';
-    return '<article class="qbb-doc" data-cod="' + esc(d.codigo) + '">' +
-      '<div class="qbb-fila"><span class="qbb-cod">' + esc(d.codigo) + '</span>' +
-      (observado ? '<span class="qbb-paso rev">Observado</span>' : '<span class="qbb-paso' + (esRev ? ' rev' : '') + '">Te toca ' + esc((ACCION[p.accion] || p.accion || '').toLowerCase()) + '</span>') + '</div>' +
-      '<div class="qbb-tit">' + esc(d.titulo) + '</div>' +
-      '<div class="qbb-meta">' + esc(d.area) + ' · ' + esc(d.tipo) + (d.creado_por ? ' · lo creó ' + esc(d.creado_por) : '') + (d.emitido_en ? ' · ' + esc(fecha(d.emitido_en)) : '') + '</div>' +
-      (observado
-        ? '<p class="qbb-sub" style="margin:0">Corrígelo desde el módulo donde lo creaste y vuelve a enviarlo; conserva su código.</p>'
-        : '<div class="qbb-acc">' +
-          '<button type="button" class="qbb-b" data-ver="1">Ver contenido</button>' +
-          '<button type="button" class="qbb-b pri" data-accion="' + (esRev ? 'REVISA' : 'APRUEBA') + '">' + (esRev ? 'Marcar como revisado' : 'Aprobar') + '</button>' +
-          '<button type="button" class="qbb-b" data-pedir="OBSERVA">Observar</button>' +
-          (esRev ? '' : '<button type="button" class="qbb-b mal" data-pedir="RECHAZA">Rechazar</button>') +
-          '</div><div class="qbb-motivo" hidden></div><div class="qbb-msg"></div>') +
+    var tipoNom = NOMBRE_TIPO[d.tipo] || d.tipo || '';
+    var espera = haceCuanto(d.emitido_en);
+    return '<article class="qbb-doc' + (observado ? ' obs' : esRev ? ' rev' : ' apr') + '" data-cod="' + esc(d.codigo) + '">' +
+      '<div class="qbb-ico">' + svg(iconoTipo(d.tipo), 22) + '</div>' +
+      '<div class="qbb-cuerpo">' +
+        '<div class="qbb-fila"><span class="qbb-cod">' + esc(d.codigo) + '</span>' +
+        (observado ? '<span class="qbb-paso obs">Observado</span>' : '<span class="qbb-paso' + (esRev ? ' rev' : '') + '">Te toca ' + esc((ACCION[p.accion] || p.accion || '').toLowerCase()) + '</span>') +
+        (p.area && !observado ? '<span class="qbb-como">como ' + esc(p.area) + '</span>' : '') + '</div>' +
+        '<button type="button" class="qbb-tit"' + (observado ? ' disabled' : ' data-ver="1"') + '>' + esc(d.titulo) + '</button>' +
+        '<div class="qbb-meta">' +
+          '<span>' + svg('<path d="M4 20V9l8-5 8 5v11"/><path d="M9 20v-6h6v6"/>', 14) + esc(d.area) + '</span>' +
+          '<span>' + svg('<path d="M7 3.5h7l4.5 4.5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15.5a1 1 0 0 1 1-1z"/>', 14) + esc(tipoNom) + (d.detalle ? ' · ' + esc(d.detalle) : '') + '</span>' +
+          (d.creado_por ? '<span>' + svg('<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.2-3.6 4-5 7-5s5.8 1.4 7 5"/>', 14) + esc(d.creado_por) + '</span>' : '') +
+          (d.emitido_en ? '<span title="Emitido el ' + esc(fecha(d.emitido_en)) + '">' + svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', 14) + esc(fecha(d.emitido_en)) + (espera && !observado ? ' · en espera ' + esc(espera) : '') + '</span>' : '') +
+        '</div>' +
+        (observado ? '<p class="qbb-sub" style="margin:0">Corrígelo desde el módulo donde lo creaste y vuelve a enviarlo; conserva su código.</p>' : progreso(d)) +
+        (observado ? '' : '<div class="qbb-motivo" hidden></div><div class="qbb-msg"></div>') +
+      '</div>' +
+      (observado ? '' : '<div class="qbb-acc">' +
+        '<button type="button" class="qbb-b" data-ver="1">' + svg('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>', 16) + 'Ver contenido</button>' +
+        '<button type="button" class="qbb-b" data-pedir="OBSERVA">Observar</button>' +
+        (esRev ? '' : '<button type="button" class="qbb-b mal" data-pedir="RECHAZA">Rechazar</button>') +
+        '<button type="button" class="qbb-b pri" data-accion="' + (esRev ? 'REVISA' : 'APRUEBA') + '">' + svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 16) + (esRev ? 'Marcar como revisado' : 'Aprobar') + '</button>' +
+        '</div>') +
       '</article>';
   }
+
 
   /* Documento del registro (planes, informes, memorandos…): se arma con el orden y los
      títulos de la plantilla de ADG que envía la API (plantilla_secciones). */
@@ -318,10 +371,14 @@
     el.innerHTML = '<div class="qbb"><div class="qbb-vacio">Cargando tus pendientes…</div></div>';
     pedir(op, '/pendientes').then(function (j) {
       var pend = j.data || [], obs = j.observados || [];
+      var nRev = pend.filter(function (d) { return (d.pendiente || {}).accion === 'REVISA'; }).length, nApr = pend.length - nRev;
       el.innerHTML = '<div class="qbb">' +
         '<div class="qbb-cab"><div><h3>Pendientes de revisar o aprobar</h3><p class="qbb-sub">Documentos del registro en los que le toca actuar a tu área y nivel. Nadie aprueba lo que creó.</p></div>' +
-        '<button type="button" class="qbb-b" data-recargar="1">Actualizar</button></div>' +
-        '<div class="qbb-lista">' + (pend.length ? pend.map(function (d) { return tarjeta(d, false); }).join('') : '<div class="qbb-vacio">No tienes documentos pendientes. Cuando un acta, informe o contrato llegue a tu área, aparecerá aquí.</div>') + '</div>' +
+        '<div class="qbb-cab-der"><div class="qbb-cifras-cab">' +
+          '<span><b>' + nRev + '</b> por revisar</span><span><b>' + nApr + '</b> por aprobar</span>' + (obs.length ? '<span class="obs"><b>' + obs.length + '</b> observados</span>' : '') + '</div>' +
+          '<button type="button" class="qbb-b" data-recargar="1">' + svg('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>', 16) + 'Actualizar</button></div></div>' +
+        '<div class="qbb-lista">' + (pend.length ? pend.map(function (d) { return tarjeta(d, false); }).join('') :
+          '<div class="qbb-vacio"><div class="qbb-vacio-ico">' + svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 26) + '</div><b>Estás al día</b><span>No tienes documentos pendientes. Cuando un acta, informe o plan llegue a tu área, aparecerá aquí.</span></div>') + '</div>' +
         (obs.length ? '<div><h3>Tus documentos observados</h3><p class="qbb-sub">Tienen observaciones de quien los revisó o aprobó.</p></div><div class="qbb-lista">' + obs.map(function (d) { return tarjeta(d, true); }).join('') + '</div>' : '') +
         '</div>';
       enlazar(el, op);
@@ -335,7 +392,7 @@
   function abrirModal(card, op, origen) {
     var cod = card.dataset.cod;
     var tit = (card.querySelector('.qbb-tit') || {}).textContent || '';
-    var meta = (card.querySelector('.qbb-meta') || {}).textContent || '';
+    var meta = [].map.call(card.querySelectorAll('.qbb-meta > span'), function (x) { return x.textContent.replace(/ · en espera.*$/, ''); }).join(' · ');
     var paso = (card.querySelector('.qbb-paso') || {}).textContent || '';
     var principal = card.querySelector('[data-accion]'), observar = card.querySelector('[data-pedir="OBSERVA"]');
     var velo = document.createElement('div');
@@ -437,8 +494,7 @@
           });
         });
       });
-      var ver = card.querySelector('[data-ver]');
-      if (ver) ver.addEventListener('click', function () { abrirModal(card, op, ver); });
+      card.querySelectorAll('[data-ver]').forEach(function (ver) { ver.addEventListener('click', function () { abrirModal(card, op, ver); }); });
     });
   }
 
