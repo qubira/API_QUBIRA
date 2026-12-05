@@ -228,6 +228,8 @@ function seccionesConFechas(dat, tipo, anio) {
     if (!Array.isArray(filas) || !filas.length || typeof filas[0] !== 'object' || Array.isArray(filas[0])) continue;
     const claves = new Set(filas.flatMap(f => Object.keys(f || {})));
     if (!CLAVES.fin.some(c => claves.has(c)) && !CLAVES.inicio.some(c => claves.has(c))) continue;
+    // Calendario de publicaciones (redes): cada fila es una publicación con su día y hora
+    const pub = claves.has('hora') && (claves.has('guion') || claves.has('gancho') || claves.has('hashtags'));
     const metas = filas.map((f, i) => {
       f = f || {};
       const t = primera(f, CLAVES.titulo) || primera(f, ['guion', 'concepto', 'linea']);
@@ -237,9 +239,11 @@ function seccionesConFechas(dat, tipo, anio) {
       const etiqueta = [f.fase && `Fase ${f.fase}`, f.codigo].filter(Boolean).join(' · ');
       return { idx: i, etiqueta, titulo, criterio: cr ? cr.v.slice(0, 300) : '', responsable_area: rs ? rs.v : '',
         inicio: ini ? fechaIso(ini.v, anio) : null, fin: fin ? fechaIso(fin.v, anio) : null, plazo_texto: fin ? fin.v : '',
-        hora: /^\d{1,2}:\d{2}$/.test(String(f.hora || '').trim()) ? String(f.hora).trim().padStart(5, '0') : null };
+        hora: /^\d{1,2}:\d{2}$/.test(String(f.hora || '').trim()) ? String(f.hora).trim().padStart(5, '0') : null,
+        ...(pub ? { titulo: String(f.titulo || titulo).trim().slice(0, 140), criterio: f.gancho ? `Texto en pantalla: ${String(f.gancho).trim().slice(0, 280)}` : '', linea: String(f.linea || '').trim(),
+          guion: String(f.guion || '').trim().slice(0, 3000), hashtags: String(f.hashtags || '').trim().slice(0, 300) } : {}) };
     }).filter(m => m.titulo);
-    if (metas.length) out.push({ tabla: k, titulo: tituloDe(k), metas });
+    if (metas.length) out.push({ tabla: k, titulo: tituloDe(k), publicaciones: pub, metas });
   }
   // Las metas (actividades, acciones, acuerdos…) primero; los calendarios grandes al final
   return out.sort((a, b) => a.metas.length - b.metas.length);
@@ -301,7 +305,8 @@ router.get('/:codigo/cronograma', manejar(async (req, res) => {
     return out;
   };
   res.json({ ok: true, codigo: d.codigo, titulo: d.titulo, tipo: String(d.tipo).trim(), estado: d.estado, puede_programar: puede, personas, areas: siglas,
-    secciones: secciones.map(s => ({ ...s, metas: s.metas.map(m => ({ ...m, responsables_sugeridos: sugeridos(m.responsable_area), areas_sugeridas: areasDelTexto(m.responsable_area, siglas),
+    secciones: secciones.map(s => ({ ...s, metas: s.metas.map(m => ({ ...m, guion: undefined, responsables_sugeridos: sugeridos(m.responsable_area),
+      areas_sugeridas: s.publicaciones && !m.responsable_area ? siglas.filter(x => canonArea(x) === 'OCM').slice(0, 1) : areasDelTexto(m.responsable_area, siglas),
       programado: hechos.filter(h => h.tabla === s.tabla && h.meta_idx === m.idx).map(h => ({ tipo: h.tipo, fecha: h.fecha, hora: h.hora, areas: h.areas || [],
         responsables: h.responsables.length ? h.responsables : (h.areas && h.areas.length ? [] : [h.responsable_id].filter(Boolean)) })) })) })) });
 }));
@@ -341,10 +346,12 @@ router.post('/:codigo/cronograma', manejar(async (req, res) => {
         const viejos = [previo.meeting_id, ...(previo.meeting_ids || [])].filter(Boolean);
         if (viejos.length) await cli.query('DELETE FROM calendar.meetings WHERE id = ANY($1)', [viejos]);
       }
-      const finMin = Math.min(23 * 60 + 59, x.hh * 60 + x.mm + 30);
+      const pub = !!x.s.publicaciones;
+      const finMin = Math.min(23 * 60 + 59, x.hh * 60 + x.mm + (pub ? 15 : 30));
       const finHora = `${String(Math.floor(finMin / 60)).padStart(2, '0')}:${String(finMin % 60).padStart(2, '0')}`;
-      const titulo = `${x.tipo === 'inicio' ? 'Inicia' : 'Meta'}${x.m.etiqueta ? ' ' + x.m.etiqueta : ''}: ${x.m.titulo}`.slice(0, 200);
-      const desc = [`${d.codigo} · ${d.titulo}`, `Sección: ${x.s.titulo}`, x.m.criterio ? `Detalle: ${x.m.criterio}` : '',
+      const titulo = `${pub ? 'Publicación' : x.tipo === 'inicio' ? 'Inicia' : 'Meta'}${x.m.etiqueta ? ' ' + x.m.etiqueta : ''}: ${x.m.titulo}`.slice(0, 200);
+      const desc = pub ? [`${d.codigo} · ${d.titulo}`, `Sección: ${x.s.titulo}`, x.m.linea ? `Línea: ${x.m.linea}` : '', x.m.criterio, x.m.guion ? `Guion (voz):\n${x.m.guion}` : '',
+        x.m.hashtags ? `Hashtags: ${x.m.hashtags}` : '', x.areas.length ? `Derivado a: ${x.areas.join(', ')}` : '', x.resp.length ? `Responsables: ${x.resp.map(p => p.nombre).join(', ')}` : ''].filter(Boolean).join('\n') : [`${d.codigo} · ${d.titulo}`, `Sección: ${x.s.titulo}`, x.m.criterio ? `Detalle: ${x.m.criterio}` : '',
         x.m.inicio || x.m.fin ? `Periodo: ${x.m.inicio || '—'} al ${x.m.fin || '—'}` : '', `En el documento: ${x.m.responsable_area || '—'}`,
         x.areas.length ? `Derivado a: ${x.areas.join(', ')}` : '', x.resp.length ? `Responsables: ${x.resp.map(p => p.nombre).join(', ')}` : ''].filter(Boolean).join('\n');
       // Un evento por área derivada (aparece en el calendario de cada área); las personas van en el primero
@@ -354,7 +361,7 @@ router.post('/:codigo/cronograma', manejar(async (req, res) => {
         const id = crypto.randomUUID(); ids.push(id);
         await cli.query(`INSERT INTO calendar.meetings (id, title, description, motivo, modality, meeting_date, start_time, end_time, area, meeting_type, created_by)
           VALUES ($1,$2,$3,$4,'virtual',$5,$6,$7,$8,$9,$10)`,
-          [id, titulo, desc, `Cronograma de ${d.codigo}`, x.fecha, x.hora, finHora, canonArea(destinos[k]) || d.area, x.tipo === 'inicio' ? 'Inicio de meta' : 'Meta del documento', req.user.id]);
+          [id, titulo, desc, `Cronograma de ${d.codigo}`, x.fecha, x.hora, finHora, canonArea(destinos[k]) || d.area, pub ? 'Publicación' : x.tipo === 'inicio' ? 'Inicio de meta' : 'Meta del documento', req.user.id]);
         if (k === 0) for (const p of x.resp) {
           await cli.query(`INSERT INTO calendar.meeting_participants (id, meeting_id, participant_type, user_id, role, time_range, modality)
             VALUES ($1,$2,'internal',$3,'Responsable de la meta', tsrange(($4::date + $5::time)::timestamp, ($4::date + $6::time)::timestamp, '[)'), 'virtual')`,
@@ -365,7 +372,7 @@ router.post('/:codigo/cronograma', manejar(async (req, res) => {
         ON CONFLICT (documento_id, tabla, meta_idx, tipo) DO UPDATE SET meeting_id = EXCLUDED.meeting_id, meeting_ids = EXCLUDED.meeting_ids, responsable_id = EXCLUDED.responsable_id,
           responsables = EXCLUDED.responsables, areas = EXCLUDED.areas, fecha = EXCLUDED.fecha, hora = EXCLUDED.hora, creado_por = EXCLUDED.creado_por, creado_en = now()`,
         [d.id, x.s.tabla, x.m.idx, x.tipo, ids[0], ids, x.resp[0] ? x.resp[0].id : null, x.resp.map(p => p.id), x.areas, x.fecha, x.hora, quien.usuario]);
-      hechos.push({ tabla: x.s.tabla, idx: x.m.idx, tipo: x.tipo, fecha: x.fecha, hora: x.hora, titulo, areas: x.areas, usuarios: x.resp.map(p => p.username) });
+      hechos.push({ pub, tabla: x.s.tabla, idx: x.m.idx, tipo: x.tipo, fecha: x.fecha, hora: x.hora, titulo, areas: x.areas, usuarios: x.resp.map(p => p.username) });
     }
   });
   // Un aviso por persona con todas sus metas
@@ -379,7 +386,7 @@ router.post('/:codigo/cronograma', manejar(async (req, res) => {
   const fmt = f => f.split('-').reverse().join('/');
   for (const [usuario, lista] of Object.entries(porPersona)) {
     N.aUsuarios([usuario], {
-      titulo: `${d.codigo}: ${lista.length === 1 ? 'tienes una meta programada' : `tienes ${lista.length} metas programadas`}`,
+      titulo: `${d.codigo}: ${lista.length === 1 ? (lista[0].pub ? 'tienes una publicación programada' : 'tienes una meta programada') : `tienes ${lista.length} ${lista.every(h => h.pub) ? 'publicaciones' : lista.some(h => h.pub) ? 'metas y publicaciones' : 'metas'} programadas`}`,
       texto: lista.slice(0, 12).map(h => `${h.titulo.slice(0, 70)} · ${fmt(h.fecha)} ${h.hora}${h.areas.length ? ' · ' + h.areas.join(', ') : ''}`).join('\n') + (lista.length > 12 ? `\n… y ${lista.length - 12} más.` : '') + '\nLas verás en tu Calendario.',
       modulo: 'CALENDARIO', tipo: 'META', referencia: d.codigo,
     });
