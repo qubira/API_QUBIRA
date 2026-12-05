@@ -191,7 +191,9 @@ const asegurarCrono = () => cronoListo || (cronoListo = pool.query(`
   ALTER TABLE doc.cronograma ADD COLUMN IF NOT EXISTS tabla TEXT NOT NULL DEFAULT 'actividades';
   ALTER TABLE doc.cronograma ADD COLUMN IF NOT EXISTS responsables INTEGER[] NOT NULL DEFAULT '{}';
   ALTER TABLE doc.cronograma DROP CONSTRAINT IF EXISTS cronograma_documento_id_meta_idx_tipo_key;
-  CREATE UNIQUE INDEX IF NOT EXISTS cronograma_meta_ux ON doc.cronograma (documento_id, tabla, meta_idx, tipo);`).catch(e => { cronoListo = null; throw e; }));
+  CREATE UNIQUE INDEX IF NOT EXISTS cronograma_meta_ux ON doc.cronograma (documento_id, tabla, meta_idx, tipo);
+  ALTER TABLE doc.cronograma ADD COLUMN IF NOT EXISTS areas TEXT[] NOT NULL DEFAULT '{}';
+  ALTER TABLE doc.cronograma ADD COLUMN IF NOT EXISTS meeting_ids TEXT[] NOT NULL DEFAULT '{}';`).catch(e => { cronoListo = null; throw e; }));
 
 const MESES = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, set: 9, sep: 9, oct: 10, nov: 11, dic: 12 };
 /* Fecha de una celda: 12/12/2026, 2026-12-12, 12/12, «Mar 1 dic», «1 de diciembre de 2026». Sin año usa el del documento. */
@@ -251,6 +253,20 @@ async function personasActivas() {
   const { etiquetaArea } = require('../lib/employeeArea');
   return rows.map(r => ({ id: r.id, username: r.username, nombre: r.nombre || r.username, area: r.area ? etiquetaArea(canonArea(r.area)) : null }));
 }
+/* Siglas de las áreas activas del catálogo de ORH */
+async function siglasAreas() {
+  return (await listarAreas()).map(a => a.sigla).filter(Boolean);
+}
+/* Áreas que nombra un texto («OCM / GG», «Jefatura de OCM») */
+function areasDelTexto(texto, siglas) {
+  const out = [];
+  for (const t of String(texto || '').toUpperCase().split(/[^A-ZÁÉÍÓÚÑ]+/).filter(x => x.length >= 2)) {
+    const sig = siglas.find(x => x === t || canonArea(x) === canonArea(t));
+    if (sig && !out.includes(sig)) out.push(sig);
+  }
+  return out;
+}
+
 async function docConMetas(req, codigo) {
   const quien = await C.quienEs(req.user);
   const d = await docPorCodigo(codigo);
@@ -271,8 +287,10 @@ router.get('/:codigo/cronograma', manejar(async (req, res) => {
   const { d, dat, secciones, puede } = await docConMetas(req, req.params.codigo);
   const personas = await personasActivas();
   const ids = dat.responsables_revision_ids || {};
-  const { rows: hechos } = await pool.query(`SELECT c.tabla, c.meta_idx, c.tipo, c.responsables, c.responsable_id, to_char(c.fecha, 'YYYY-MM-DD') AS fecha, to_char(c.hora, 'HH24:MI') AS hora
-      FROM doc.cronograma c JOIN calendar.meetings m ON m.id = c.meeting_id AND m.status <> 'cancelled' WHERE c.documento_id = $1`, [d.id]);
+  const siglas = await siglasAreas();
+  const { rows: hechos } = await pool.query(`SELECT c.tabla, c.meta_idx, c.tipo, c.responsables, c.responsable_id, c.areas, to_char(c.fecha, 'YYYY-MM-DD') AS fecha, to_char(c.hora, 'HH24:MI') AS hora
+      FROM doc.cronograma c WHERE c.documento_id = $1
+        AND EXISTS (SELECT 1 FROM calendar.meetings m WHERE (m.id = c.meeting_id OR m.id = ANY(c.meeting_ids)) AND m.status <> 'cancelled')`, [d.id]);
   // Responsables sugeridos: por cada área nombrada en la fila, la persona indicada en el documento o alguien del área
   const sugeridos = texto => {
     const out = [];
@@ -282,9 +300,10 @@ router.get('/:codigo/cronograma', manejar(async (req, res) => {
     }
     return out;
   };
-  res.json({ ok: true, codigo: d.codigo, titulo: d.titulo, tipo: String(d.tipo).trim(), estado: d.estado, puede_programar: puede, personas,
-    secciones: secciones.map(s => ({ ...s, metas: s.metas.map(m => ({ ...m, responsables_sugeridos: sugeridos(m.responsable_area),
-      programado: hechos.filter(h => h.tabla === s.tabla && h.meta_idx === m.idx).map(h => ({ tipo: h.tipo, fecha: h.fecha, hora: h.hora, responsables: h.responsables.length ? h.responsables : [h.responsable_id].filter(Boolean) })) })) })) });
+  res.json({ ok: true, codigo: d.codigo, titulo: d.titulo, tipo: String(d.tipo).trim(), estado: d.estado, puede_programar: puede, personas, areas: siglas,
+    secciones: secciones.map(s => ({ ...s, metas: s.metas.map(m => ({ ...m, responsables_sugeridos: sugeridos(m.responsable_area), areas_sugeridas: areasDelTexto(m.responsable_area, siglas),
+      programado: hechos.filter(h => h.tabla === s.tabla && h.meta_idx === m.idx).map(h => ({ tipo: h.tipo, fecha: h.fecha, hora: h.hora, areas: h.areas || [],
+        responsables: h.responsables.length ? h.responsables : (h.areas && h.areas.length ? [] : [h.responsable_id].filter(Boolean)) })) })) })) });
 }));
 
 router.post('/:codigo/cronograma', manejar(async (req, res) => {
@@ -296,6 +315,7 @@ router.post('/:codigo/cronograma', manejar(async (req, res) => {
   if (!items.length) throw new Rechazo(400, 'Marca al menos una meta para programar');
   if (items.length > 150) throw new Rechazo(400, 'Programa como máximo 150 eventos a la vez');
   const personas = await personasActivas();
+  const siglas = await siglasAreas();
   const plan = [];
   for (const it of items) {
     const s = secciones.find(x => x.tabla === it.tabla);
@@ -307,46 +327,60 @@ router.post('/:codigo/cronograma', manejar(async (req, res) => {
     const [hh, mm] = hora.split(':').map(Number);
     if (hh * 60 + mm >= 23 * 60 + 59) throw new Rechazo(400, 'Elige una hora antes de las 23:30');
     const resp = [...new Set((Array.isArray(it.responsables) ? it.responsables : [it.responsable_id]).map(Number))].map(id => personas.find(x => x.id === id)).filter(Boolean);
-    if (!resp.length) throw new Rechazo(400, `Elige al menos un responsable para «${m.titulo.slice(0, 60)}»`);
-    if (resp.length > 10) throw new Rechazo(400, 'Máximo 10 responsables por meta');
-    plan.push({ s, m, tipo, fecha, hora, resp, hh, mm });
+    const areas = [...new Set((Array.isArray(it.areas) ? it.areas : []).map(a => siglas.find(x => canonArea(x) === canonArea(a))).filter(Boolean))];
+    if (!resp.length && !areas.length) throw new Rechazo(400, `Deriva «${m.titulo.slice(0, 60)}» a un área o a una persona`);
+    if (resp.length > 10 || areas.length > 10) throw new Rechazo(400, 'Máximo 10 áreas y 10 responsables por meta');
+    plan.push({ s, m, tipo, fecha, hora, resp, areas, hh, mm });
   }
   const crypto = require('crypto');
   const hechos = [];
   await enTransaccion(async cli => {
     for (const x of plan) {
-      const previo = (await cli.query('SELECT meeting_id FROM doc.cronograma WHERE documento_id = $1 AND tabla = $2 AND meta_idx = $3 AND tipo = $4', [d.id, x.s.tabla, x.m.idx, x.tipo])).rows[0];
-      if (previo && previo.meeting_id) await cli.query('DELETE FROM calendar.meetings WHERE id = $1', [previo.meeting_id]);
-      const id = crypto.randomUUID();
+      const previo = (await cli.query('SELECT meeting_id, meeting_ids FROM doc.cronograma WHERE documento_id = $1 AND tabla = $2 AND meta_idx = $3 AND tipo = $4', [d.id, x.s.tabla, x.m.idx, x.tipo])).rows[0];
+      if (previo) {
+        const viejos = [previo.meeting_id, ...(previo.meeting_ids || [])].filter(Boolean);
+        if (viejos.length) await cli.query('DELETE FROM calendar.meetings WHERE id = ANY($1)', [viejos]);
+      }
       const finMin = Math.min(23 * 60 + 59, x.hh * 60 + x.mm + 30);
       const finHora = `${String(Math.floor(finMin / 60)).padStart(2, '0')}:${String(finMin % 60).padStart(2, '0')}`;
       const titulo = `${x.tipo === 'inicio' ? 'Inicia' : 'Meta'}${x.m.etiqueta ? ' ' + x.m.etiqueta : ''}: ${x.m.titulo}`.slice(0, 200);
       const desc = [`${d.codigo} · ${d.titulo}`, `Sección: ${x.s.titulo}`, x.m.criterio ? `Detalle: ${x.m.criterio}` : '',
-        x.m.inicio || x.m.fin ? `Periodo: ${x.m.inicio || '—'} al ${x.m.fin || '—'}` : '', `Responsable en el documento: ${x.m.responsable_area || '—'}`,
-        `Responsables: ${x.resp.map(p => p.nombre).join(', ')}`].filter(Boolean).join('\n');
-      await cli.query(`INSERT INTO calendar.meetings (id, title, description, motivo, modality, meeting_date, start_time, end_time, area, meeting_type, created_by)
-        VALUES ($1,$2,$3,$4,'virtual',$5,$6,$7,$8,$9,$10)`,
-        [id, titulo, desc, `Cronograma de ${d.codigo}`, x.fecha, x.hora, finHora, canonArea(x.resp[0].area || d.area) || d.area, x.tipo === 'inicio' ? 'Inicio de meta' : 'Meta del documento', req.user.id]);
-      for (const p of x.resp) {
-        await cli.query(`INSERT INTO calendar.meeting_participants (id, meeting_id, participant_type, user_id, role, time_range, modality)
-          VALUES ($1,$2,'internal',$3,'Responsable de la meta', tsrange(($4::date + $5::time)::timestamp, ($4::date + $6::time)::timestamp, '[)'), 'virtual')`,
-          [crypto.randomUUID(), id, p.id, x.fecha, x.hora, finHora]);
+        x.m.inicio || x.m.fin ? `Periodo: ${x.m.inicio || '—'} al ${x.m.fin || '—'}` : '', `En el documento: ${x.m.responsable_area || '—'}`,
+        x.areas.length ? `Derivado a: ${x.areas.join(', ')}` : '', x.resp.length ? `Responsables: ${x.resp.map(p => p.nombre).join(', ')}` : ''].filter(Boolean).join('\n');
+      // Un evento por área derivada (aparece en el calendario de cada área); las personas van en el primero
+      const destinos = x.areas.length ? x.areas : [x.resp[0].area || d.area];
+      const ids = [];
+      for (let k = 0; k < destinos.length; k++) {
+        const id = crypto.randomUUID(); ids.push(id);
+        await cli.query(`INSERT INTO calendar.meetings (id, title, description, motivo, modality, meeting_date, start_time, end_time, area, meeting_type, created_by)
+          VALUES ($1,$2,$3,$4,'virtual',$5,$6,$7,$8,$9,$10)`,
+          [id, titulo, desc, `Cronograma de ${d.codigo}`, x.fecha, x.hora, finHora, canonArea(destinos[k]) || d.area, x.tipo === 'inicio' ? 'Inicio de meta' : 'Meta del documento', req.user.id]);
+        if (k === 0) for (const p of x.resp) {
+          await cli.query(`INSERT INTO calendar.meeting_participants (id, meeting_id, participant_type, user_id, role, time_range, modality)
+            VALUES ($1,$2,'internal',$3,'Responsable de la meta', tsrange(($4::date + $5::time)::timestamp, ($4::date + $6::time)::timestamp, '[)'), 'virtual')`,
+            [crypto.randomUUID(), id, p.id, x.fecha, x.hora, finHora]);
+        }
       }
-      await cli.query(`INSERT INTO doc.cronograma (documento_id, tabla, meta_idx, tipo, meeting_id, responsable_id, responsables, fecha, hora, creado_por) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-        ON CONFLICT (documento_id, tabla, meta_idx, tipo) DO UPDATE SET meeting_id = EXCLUDED.meeting_id, responsable_id = EXCLUDED.responsable_id, responsables = EXCLUDED.responsables,
-          fecha = EXCLUDED.fecha, hora = EXCLUDED.hora, creado_por = EXCLUDED.creado_por, creado_en = now()`,
-        [d.id, x.s.tabla, x.m.idx, x.tipo, id, x.resp[0].id, x.resp.map(p => p.id), x.fecha, x.hora, quien.usuario]);
-      hechos.push({ tabla: x.s.tabla, idx: x.m.idx, tipo: x.tipo, fecha: x.fecha, hora: x.hora, titulo, usuarios: x.resp.map(p => p.username) });
+      await cli.query(`INSERT INTO doc.cronograma (documento_id, tabla, meta_idx, tipo, meeting_id, meeting_ids, responsable_id, responsables, areas, fecha, hora, creado_por) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+        ON CONFLICT (documento_id, tabla, meta_idx, tipo) DO UPDATE SET meeting_id = EXCLUDED.meeting_id, meeting_ids = EXCLUDED.meeting_ids, responsable_id = EXCLUDED.responsable_id,
+          responsables = EXCLUDED.responsables, areas = EXCLUDED.areas, fecha = EXCLUDED.fecha, hora = EXCLUDED.hora, creado_por = EXCLUDED.creado_por, creado_en = now()`,
+        [d.id, x.s.tabla, x.m.idx, x.tipo, ids[0], ids, x.resp[0] ? x.resp[0].id : null, x.resp.map(p => p.id), x.areas, x.fecha, x.hora, quien.usuario]);
+      hechos.push({ tabla: x.s.tabla, idx: x.m.idx, tipo: x.tipo, fecha: x.fecha, hora: x.hora, titulo, areas: x.areas, usuarios: x.resp.map(p => p.username) });
     }
   });
   // Un aviso por persona con todas sus metas
   const porPersona = {};
-  for (const h of hechos) for (const u of h.usuarios) (porPersona[u] = porPersona[u] || []).push(h);
+  const delArea = {};
+  for (const sig of [...new Set(hechos.flatMap(h => h.areas))]) delArea[sig] = (await C.personasDelArea(sig, 9).catch(() => [])).map(r => r.usuario.toLowerCase());
+  for (const h of hechos) {
+    const us = new Set([...h.usuarios.map(u => u.toLowerCase()), ...h.areas.flatMap(a => delArea[a] || [])]);
+    for (const u of us) (porPersona[u] = porPersona[u] || []).push(h);
+  }
   const fmt = f => f.split('-').reverse().join('/');
   for (const [usuario, lista] of Object.entries(porPersona)) {
     N.aUsuarios([usuario], {
       titulo: `${d.codigo}: ${lista.length === 1 ? 'tienes una meta programada' : `tienes ${lista.length} metas programadas`}`,
-      texto: lista.slice(0, 12).map(h => `${h.titulo.slice(0, 70)} · ${fmt(h.fecha)} ${h.hora}`).join('\n') + (lista.length > 12 ? `\n… y ${lista.length - 12} más.` : '') + '\nLas verás en tu Calendario.',
+      texto: lista.slice(0, 12).map(h => `${h.titulo.slice(0, 70)} · ${fmt(h.fecha)} ${h.hora}${h.areas.length ? ' · ' + h.areas.join(', ') : ''}`).join('\n') + (lista.length > 12 ? `\n… y ${lista.length - 12} más.` : '') + '\nLas verás en tu Calendario.',
       modulo: 'CALENDARIO', tipo: 'META', referencia: d.codigo,
     });
   }
