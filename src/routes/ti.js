@@ -63,6 +63,8 @@ function ensureSchema() {
         file_path TEXT, file_name TEXT, file_size INTEGER, mime_type TEXT, tags TEXT,
         created_by INTEGER, created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
       );
+      -- Área desde la que se subió el documento (OTI normalmente; ADG o GG cuando Dirección lo carga directo)
+      ALTER TABLE ti.documents ADD COLUMN IF NOT EXISTS origen_area TEXT;
 
       CREATE TABLE IF NOT EXISTS ti.whatsapp_messages (
         id TEXT PRIMARY KEY, project_id TEXT REFERENCES ti.projects(id) ON DELETE CASCADE,
@@ -972,14 +974,16 @@ router.post('/documents', upload.single('file'), async (req, res) => {
     }
 
     const id = uid();
+    // El área de origen la decide el servidor (no el navegador), para que la marca sea confiable (ISO 27001 A.8.15).
+    const origen_area = (await getEmployeeArea(req.user.username)) || null;
     await pool.query(`
-      INSERT INTO ti.documents (id,project_id,category,title,description,file_path,file_name,file_size,mime_type,tags,created_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      INSERT INTO ti.documents (id,project_id,category,title,description,file_path,file_name,file_size,mime_type,tags,created_by,origen_area)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [id, project_id || null, category || 'general', title, description || null,
-        file_path, file_name, file_size, mime_type, tags || null, req.user.id]
+        file_path, file_name, file_size, mime_type, tags || null, req.user.id, origen_area]
     );
     await logActivity(project_id, req.user.id, 'document_uploaded',
-      `Documento "${title}" subido por ${req.user.nombre || req.user.username}`);
+      `Documento "${title}" subido por ${req.user.nombre || req.user.username}${AREAS_DIRECCION.includes(origen_area) ? ` desde ${origen_area}` : ''}`);
     res.status(201).json({ id });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
