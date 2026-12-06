@@ -29,7 +29,7 @@
       method: metodo, cache: 'no-store',
       headers: Object.assign({ Authorization: 'Bearer ' + token() }, cuerpo ? { 'Content-Type': 'application/json' } : {}),
       body: cuerpo ? JSON.stringify(cuerpo) : undefined,
-    }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || 'Error del servidor'); e.data = j; throw e; } return j; }); });
+    }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || 'Error del servidor'); e.data = j; e.status = r.status; throw e; } return j; }); });
   }
 
   var ASIS = { asistio: ['Asistió', 'ok'], tardanza: ['Tardanza', 'warn'], no_asistio: ['No asistió', 'no'], justificada: ['Justificada', 'info'] };
@@ -61,9 +61,14 @@
     '.qag-aviso{border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:10px}.qag-aviso.warn{background:#fffbeb;border:1px solid #fde68a;color:#92400e}.qag-aviso.info{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a}.qag-aviso.no{background:#fef2f2;border:1px solid #fecaca;color:#991b1b}.qag-aviso.ok{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}',
     '.qag-err{color:#b91c1c;font-size:12.5px;margin-top:6px}.qag-bit{font-size:12.5px;padding:6px 0;border-bottom:1px dashed #eef0f3}.qag-bit i{color:#9ca3af;font-style:normal;font-size:11.5px}',
     '.qag-m details summary{cursor:pointer;font-size:12px;text-transform:uppercase;color:#6b7280;font-weight:700;letter-spacing:.04em}',
-    '.qag-pend{border:1px solid #fde68a;background:#fffbeb;border-radius:12px;padding:10px 14px;margin-bottom:14px;font:13px/1.45 system-ui,sans-serif;color:#78350f}.qag-pend>b{display:block;margin-bottom:4px}.qag-pend li span{flex:1;min-width:0}',
-    '.qag-pend ul{margin:0;padding:0;list-style:none}.qag-pend li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:5px 0;border-top:1px solid #fde68a}.qag-pend li:first-child{border-top:0}',
-    '.qag-pend button{border:1px solid #f59e0b;background:#fff;color:#92400e;border-radius:8px;padding:4px 10px;font:600 12px system-ui,sans-serif;cursor:pointer;white-space:nowrap}',
+    '.qag-pend{border:1px solid #e2e8f0;background:#fff;border-radius:16px;margin-bottom:16px;font:14px/1.45 system-ui,sans-serif;color:#172033;overflow:hidden}',
+    '.qag-pend h3{margin:0;padding:14px 18px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:16px}.qag-pend section{padding:12px 18px}.qag-pend section+section{border-top:1px solid #e2e8f0}',
+    '.qag-pend h4{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:13px}.qag-pend ul{margin:0;padding:0;list-style:none}',
+    '.qag-pend li{display:flex;gap:8px 16px;align-items:center;justify-content:space-between;padding:8px 0}.qag-pend li+li,.qag-pend details{border-top:1px solid #edf0f5}',
+    '.qag-pend-item{min-width:0;overflow-wrap:anywhere}.qag-pend-item small{display:block;color:#526077;font-size:12px}.qag-pend-actions{display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0}',
+    '.qag-pend .qag-b{white-space:nowrap;padding:6px 10px;font-size:12px}.qag-pend .qag-b.ok{background:#047857;border-color:#047857}.qag-pend button:focus-visible,.qag-pend summary:focus-visible{outline:2px solid #4f46e5;outline-offset:2px}',
+    '.qag-pend summary{padding:8px 0 2px;cursor:pointer;color:#4338ca;font-weight:600;font-size:12px}.qag-pend>.qag-aviso{margin:12px 18px}',
+    '@media (max-width:620px){.qag-pend li{align-items:flex-start;flex-direction:column}.qag-pend section,.qag-pend h3{padding-inline:12px}}',
     '@media (max-width:620px){.qag-f .g3{grid-template-columns:1fr}.qag-t .oc{display:none}}',
   ].join('');
   function css() { if (document.getElementById('qag-css')) return; var s = document.createElement('style'); s.id = 'qag-css'; s.textContent = CSS; document.head.appendChild(s); }
@@ -80,13 +85,22 @@
     f.addEventListener('click', function (e) { if (e.target === f) return cerrar(); var b = e.target.closest('[data-a]'); if (b) accion(b.dataset.a, b); });
     document.addEventListener('keydown', teclaEsc);
     document.body.appendChild(f);
-    return cargar();
+    return cargar(opc && opc.vista);
   }
-  function cargar() {
-    return pedir('GET', '/meetings/' + encodeURIComponent(st.id) + '/gestion').then(function (d) { st.d = d; pintar(); })
-      .catch(function (e) { var c = document.getElementById('qag-c'); if (c) c.innerHTML = '<div class="qag-aviso no">' + esc(e.message) + '</div>'; var t = document.getElementById('qag-tit'); if (t) t.textContent = 'No disponible'; });
+  function cargar(vista) {
+    var actual = st;
+    return pedir('GET', '/meetings/' + encodeURIComponent(actual.id) + '/gestion').then(function (d) {
+      if (st !== actual) return;
+      st.d = d;
+      if (vista === 'declinar' && d.puede.rsvp && d.mi && d.mi.rsvp !== 'declinado') st.vista = vista;
+      pintar();
+    }).catch(function (e) {
+      if (st !== actual) return;
+      var c = document.getElementById('qag-c'); if (c) c.innerHTML = '<div class="qag-aviso no">' + esc(e.message) + '</div>';
+      var t = document.getElementById('qag-tit'); if (t) t.textContent = 'No disponible';
+    });
   }
-  function cambio() { if (typeof st.opc.onCambio === 'function') { try { st.opc.onCambio(); } catch (e) { /* vista externa */ } } if (window.qbNotif && window.qbNotif.recargar) window.qbNotif.recargar(); }
+  function cambio(opc) { if (typeof opc.onCambio === 'function') { try { opc.onCambio(); } catch (e) { /* vista externa */ } } if (window.qbNotif && window.qbNotif.recargar) window.qbNotif.recargar(); }
 
   function estadoGeneral(d) {
     if (d.status === 'cancelled') return bd(['Cancelada', 'no']);
@@ -192,14 +206,25 @@
   }
   var val = function (id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; };
   function enviar(boton, metodo, ruta, cuerpo, okMsg) {
+    var actual = st;
+    if (actual.enviando) return;
+    actual.enviando = true;
     if (boton) boton.disabled = true; st.err = '';
     return pedir(metodo, ruta, cuerpo).then(function (j) {
-      st.vista = 'inicio'; cambio();
-      return cargar().then(function () { if (okMsg) aviso(typeof okMsg === 'function' ? okMsg(j) : okMsg); });
+      cambio(actual.opc);
+      if (okMsg) aviso(typeof okMsg === 'function' ? okMsg(j) : okMsg);
+      if (st === actual) { st.vista = 'inicio'; return cargar(); }
     }).catch(function (e) {
+      if (st !== actual) return;
       if (boton) boton.disabled = false;
-      st.err = e.message + (e.data && e.data.conflicts ? ' ' + e.data.conflicts.map(function (x) { return (x.user_name || 'Alguien') + ': ' + x.meeting_name + ' ' + hh(x.start_time) + '–' + hh(x.end_time); }).join('; ') : '');
-      pintar();
+      var error = document.querySelector('#qag-c [role="alert"]');
+      if (!error) {
+        error = document.createElement('div'); error.className = 'qag-aviso no'; error.setAttribute('role', 'alert');
+        document.getElementById('qag-c')?.prepend(error);
+      }
+      error.textContent = e.message + (e.data && e.data.conflicts ? ' ' + e.data.conflicts.map(function (x) { return (x.user_name || 'Alguien') + ': ' + x.meeting_name + ' ' + hh(x.start_time) + '–' + hh(x.end_time); }).join('; ') : '');
+    }).finally(function () {
+      actual.enviando = false;
     });
   }
   function aviso(msg) {
@@ -235,22 +260,71 @@
     if (a === 'corregir') return enviar(b, 'POST', '/meetings/' + id + '/asistencia', { estado: val('qag-estado'), nota: val('qag-motivo') }, 'Asistencia corregida');
   }
 
-  /* Franja «Pendientes de mi agenda» */
+  function grupoPendientes(titulo, tipo, lista, abierto) {
+    if (!lista.length) return '';
+    var items = lista.map(function (x) {
+      function boton(accion, texto, estilo) {
+        return '<button type="button" class="qag-b ' + estilo + '" data-qag="' + esc(x.id) + '" data-qag-accion="' + accion + '">' + texto + '</button>';
+      }
+      var horario = fh(x.fecha) + ' · ' + hh(x.start_time) + '–' + hh(x.end_time);
+      if (tipo === 'votar') horario += ' → ' + fh(x.nueva_fecha) + ' · ' + hh(x.nuevo_inicio) + '–' + hh(x.nuevo_fin);
+      var botones = tipo === 'confirmar' ? boton('confirmar', 'Confirmar', 'ok') + boton('declinar', 'No asistiré', 'no')
+        : tipo === 'votar' ? boton('gestionar', 'Responder', 'pri') : boton('gestionar', 'Cerrar actividad', 'warn');
+      return '<li><div class="qag-pend-item"><strong>' + esc(x.title) + '</strong><small>' + esc(horario) + '</small></div>'
+        + '<div class="qag-pend-actions">' + botones + boton('ver', 'Ver', '') + '</div></li>';
+    });
+    var visibles = 2;
+    var resto = items.length - visibles;
+    return '<section><h4>' + titulo + ' ' + bd([items.length, tipo === 'cerrar' ? 'warn' : 'info']) + '</h4>'
+      + '<ul>' + items.slice(0, visibles).join('') + '</ul>'
+      + (resto > 0 ? '<details data-qag-grupo="' + tipo + '"' + (abierto ? ' open' : '') + '><summary>Más actividades (' + resto + ')</summary><ul>' + items.slice(visibles).join('') + '</ul></details>' : '')
+      + '</section>';
+  }
+
+  var confirmando = new Set();
+
+  /* Panel «Pendientes de mi agenda» */
   function pendientes(cont, opc) {
     if (!cont) return Promise.resolve();
     css();
     return pedir('GET', '/agenda/pendientes').then(function (j) {
-      var items = [];
-      j.votar.forEach(function (x) { items.push('<li><span>🗳️ <b>' + esc(x.title) + '</b> — ' + esc(x.propuesto_por_nombre || '') + ' propone pasarla del ' + fh(x.fecha) + ' ' + hh(x.start_time) + ' al ' + fh(x.nueva_fecha) + ' ' + hh(x.nuevo_inicio) + '</span><button type="button" data-qag="' + esc(x.id) + '">Responder</button></li>'); });
-      j.cerrar.forEach(function (x) { items.push('<li><span>⏰ <b>' + esc(x.title) + '</b> — ' + fh(x.fecha) + ' ' + hh(x.start_time) + ': ¿se realizó?</span><button type="button" data-qag="' + esc(x.id) + '">Cerrar</button></li>'); });
-      j.confirmar.forEach(function (x) { items.push('<li><span>📅 <b>' + esc(x.title) + '</b> — ' + fh(x.fecha) + ' ' + hh(x.start_time) + ': confirma tu asistencia</span><button type="button" data-qag="' + esc(x.id) + '">Confirmar</button></li>'); });
-      if (!items.length) { cont.innerHTML = ''; cont.hidden = true; return j; }
-      var tit = [j.votar.length ? j.votar.length + ' reprogramación(es) por responder' : '', j.cerrar.length ? j.cerrar.length + ' actividad(es) sin cerrar' : '', j.confirmar.length ? j.confirmar.length + ' por confirmar (próximos 7 días)' : ''].filter(Boolean).join(' · ');
-      cont.hidden = false;
-      cont.innerHTML = '<div class="qag-pend"><b>Pendientes de mi agenda: ' + esc(tit) + '</b><ul>' + items.slice(0, 12).join('') + '</ul></div>';
-      cont.onclick = function (e) { var b = e.target.closest('[data-qag]'); if (b) abrir(b.dataset.qag, { onCambio: function () { pendientes(cont, opc); if (opc && opc.onCambio) opc.onCambio(); } }); };
+      var abiertos = Array.from(cont.querySelectorAll('details[open]'), function (d) { return d.dataset.qagGrupo; });
+      var grupos = grupoPendientes('Reprogramaciones por responder', 'votar', j.votar, abiertos.includes('votar'))
+        + grupoPendientes('Asistencia por confirmar', 'confirmar', j.confirmar, abiertos.includes('confirmar'))
+        + grupoPendientes('Actividades por cerrar', 'cerrar', j.cerrar, abiertos.includes('cerrar'));
+      cont.hidden = !grupos;
+      cont.innerHTML = grupos ? '<div class="qag-pend"><h3>Pendientes de mi agenda</h3>' + grupos + '</div>' : '';
+      function actualizar() {
+        if (opc && typeof opc.onCambio === 'function') opc.onCambio();
+        else pendientes(cont, opc);
+      }
+      cont.onclick = function (e) {
+        var b = e.target.closest('[data-qag]');
+        if (!b || confirmando.has(b.dataset.qag)) return;
+        var id = b.dataset.qag, accion = b.dataset.qagAccion;
+        if (accion !== 'confirmar') return abrir(id, { vista: accion, onCambio: actualizar });
+        var botones = b.closest('.qag-pend-actions').querySelectorAll('button');
+        confirmando.add(id);
+        botones.forEach(function (boton) { boton.disabled = true; });
+        pedir('POST', '/meetings/' + encodeURIComponent(id) + '/rsvp', { respuesta: 'confirmado' })
+          .then(function () {
+            b.closest('li').remove();
+            aviso('Asistencia confirmada');
+            cambio({ onCambio: actualizar });
+          }).catch(function (error) {
+            aviso(error.message);
+            if (error.status === 403 || error.status === 404 || error.status === 409) pendientes(cont, opc);
+          }).finally(function () {
+            confirmando.delete(id);
+            botones.forEach(function (boton) { boton.disabled = false; });
+          });
+      };
       return j;
-    }).catch(function () { cont.innerHTML = ''; cont.hidden = true; });
+    }).catch(function () {
+      cont.hidden = false;
+      cont.innerHTML = '<div class="qag-pend"><div class="qag-aviso no" role="alert">No se pudieron cargar los pendientes. <button type="button" class="qag-b">Reintentar</button></div></div>';
+      cont.querySelector('button').onclick = function () { pendientes(cont, opc); };
+    });
   }
 
   window.qbAgenda = { abrir: abrir, pendientes: pendientes, version: 1 };
