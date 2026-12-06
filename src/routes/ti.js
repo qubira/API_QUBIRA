@@ -65,6 +65,10 @@ function ensureSchema() {
       );
       -- Área desde la que se subió el documento (OTI normalmente; ADG o GG cuando Dirección lo carga directo)
       ALTER TABLE ti.documents ADD COLUMN IF NOT EXISTS origen_area TEXT;
+      -- Código según la norma de codificación (ÁREA-TIPO-AAAA-NNN), detalle y versión
+      ALTER TABLE ti.documents ADD COLUMN IF NOT EXISTS codigo TEXT;
+      ALTER TABLE ti.documents ADD COLUMN IF NOT EXISTS detalle TEXT;
+      ALTER TABLE ti.documents ADD COLUMN IF NOT EXISTS version INTEGER DEFAULT 1;
 
       CREATE TABLE IF NOT EXISTS ti.whatsapp_messages (
         id TEXT PRIMARY KEY, project_id TEXT REFERENCES ti.projects(id) ON DELETE CASCADE,
@@ -365,6 +369,14 @@ function uploadToCloudinary(buffer, folder, resourceType, originalName) {
    generamos un link de descarga firmado vía el Admin API (dominio
    api.cloudinary.com, autenticado con la API key/secret) en vez de usar la
    URL pública de res.cloudinary.com. */
+/* multer entrega el nombre original en latin1: «AncÃ³n» → «Ancón» */
+function arreglarNombre(nombre) {
+  const n = String(nombre || '');
+  if (!/[\u00C3\u00C2\u00E2]/.test(n)) return n;
+  const r = Buffer.from(n, 'latin1').toString('utf8');
+  return r.includes('\uFFFD') ? n : r;
+}
+
 function signedRawFileUrl(cloudinaryUrl) {
   const m = cloudinaryUrl.match(/\/raw\/upload\/v\d+\/(.+)$/);
   if (!m) return null;
@@ -911,8 +923,64 @@ router.delete('/contracts/:id', async (req, res) => {
 /* ============================================================
    Documentos
    ============================================================ */
+/* Categoría del documento → tipo de la norma de codificación (CODIFICACION v1.1).
+   El área del código es la de quien lo sube (ADG, GG u OTI); el número sale del
+   mismo correlativo atómico del Registro de documentos, así nunca se repite. */
+const CATEGORIA_DOC = {
+  general:    { tipo: 'INF', detalle: 'General' },
+  report:     { tipo: 'INF', detalle: 'Informe' },
+  technical:  { tipo: 'INF', detalle: 'Técnico' },
+  financial:  { tipo: 'INF', detalle: 'Financiero' },
+  legal:      { tipo: 'INF', detalle: 'Legal' },
+  manual:     { tipo: 'INF', detalle: 'Manual' },
+  other:      { tipo: 'INF', detalle: 'Otro' },
+  acta:       { tipo: 'ACT', detalle: 'Acta' },
+  memorando:  { tipo: 'MEM', detalle: 'Memorando' },
+  solicitud:  { tipo: 'SOL', detalle: 'Solicitud' },
+  plan:       { tipo: 'PLN', detalle: 'Plan' },
+  formato:    { tipo: 'FMT', detalle: 'Formato' },
+};
+const CodifDocs = require('../lib/codificacion');
+const { canonArea: canonAreaDoc } = require('../lib/employeeArea');
+
+async function asignarCodigoDoc(cli, { categoria, area, fecha }) {
+  const map = CATEGORIA_DOC[categoria] || CATEGORIA_DOC.general;
+  const sigla = canonAreaDoc(area || '') || 'OTI';
+  const tipo = await CodifDocs.tipoPorSigla(map.tipo);
+  if (!tipo) return { codigo: null, detalle: map.detalle };
+  const anio = tipo.lleva_anio ? CodifDocs.anioLima(fecha ? new Date(fecha) : new Date()) : 0;
+  const n = await CodifDocs.siguienteNumero(cli, sigla, map.tipo, anio);
+  return { codigo: CodifDocs.formatearCodigo(sigla, tipo, anio, n), detalle: map.detalle };
+}
+
+/* Documentos subidos antes de la codificación: reciben su código una sola vez,
+   por orden de subida, y se corrige el nombre del archivo si vino mal codificado. */
+let _codigosDocsListos = null;
+function asegurarCodigosDocs() {
+  if (!_codigosDocsListos) _codigosDocsListos = (async () => {
+    await CodifDocs.asegurarCodificacion();
+    const { rows } = await pool.query(`SELECT d.id, d.category, d.origen_area, d.created_at, d.file_name, u.username
+      FROM ti.documents d LEFT JOIN public.usuarios u ON u.id = d.created_by
+      WHERE d.codigo IS NULL ORDER BY d.created_at, d.id`);
+    for (const r of rows) {
+      const cli = await pool.connect();
+      try {
+        await cli.query('BEGIN');
+        const area = r.origen_area || (r.username ? await getEmployeeArea(r.username) : null) || 'OTI';
+        const { codigo, detalle } = await asignarCodigoDoc(cli, { categoria: r.category, area, fecha: r.created_at });
+        await cli.query('UPDATE ti.documents SET codigo=$2, detalle=COALESCE(detalle,$3), origen_area=COALESCE(origen_area,$4), file_name=$5 WHERE id=$1 AND codigo IS NULL',
+          [r.id, codigo, detalle, canonAreaDoc(area) || area, arreglarNombre(r.file_name)]);
+        await cli.query('COMMIT');
+      } catch (e) { await cli.query('ROLLBACK').catch(() => {}); console.error('[TI] código de documento:', e.message); }
+      finally { cli.release(); }
+    }
+  })().catch(e => { _codigosDocsListos = null; console.error('[TI] códigos de documentos:', e.message); });
+  return _codigosDocsListos;
+}
+
 router.get('/documents', async (req, res) => {
   try {
+    await asegurarCodigosDocs();
     const { project_id, category, search } = req.query;
     if (project_id && !(await canAccessProject(req, project_id))) {
       return res.status(403).json({ error: 'No tienes acceso a este proyecto' });
@@ -953,6 +1021,33 @@ router.get('/documents/:id/file', async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+/* Descargar o imprimir exige el código de verificación en dos pasos (ISO 27001
+   A.5.15 / A.8.5) y queda en la auditoría y en la actividad del proyecto (A.8.15).
+   Solo ver el documento no lo pide. */
+router.post('/documents/:id/descarga', async (req, res) => {
+  try {
+    const accion = req.body?.accion === 'imprimir' ? 'imprimir' : 'descargar';
+    const { rows } = await pool.query('SELECT project_id, file_path, codigo, title FROM ti.documents WHERE id=$1', [req.params.id]);
+    if (!rows.length || !rows[0].file_path) return res.status(404).json({ error: 'Archivo no encontrado' });
+    const d = rows[0];
+    const allowed = d.project_id ? await canAccessProject(req, d.project_id) : await isPrivilegedViewer(req);
+    if (!allowed) return res.status(403).json({ error: 'No tienes acceso a este archivo' });
+    const sec = require('../lib/security');
+    const { valid, error } = await sec.verifyAccountTotp({
+      userId: req.user.id, username: req.user.username, code: req.body?.code,
+      ip: sec.clientIp(req), userAgent: req.headers['user-agent'],
+    });
+    if (!valid) return res.status(400).json({ error: error || 'Código inválido', totp: true }); // 400, no 401: un código mal escrito no debe cerrar la sesión
+    const url = signedRawFileUrl(d.file_path);
+    if (!url) return res.status(404).json({ error: 'Archivo no encontrado' });
+    const { logSecurityEvent } = require('../lib/audit');
+    Promise.resolve(logSecurityEvent({ userId: req.user.id, path: `/api/ti/documents/${req.params.id}/${accion}`, actionType: accion === 'imprimir' ? 'DOC_IMPRIMIR' : 'DOC_DESCARGAR', ip: sec.clientIp(req), statusCode: 200 })).catch(() => {});
+    if (d.project_id) await logActivity(d.project_id, req.user.id, 'document_downloaded',
+      `${req.user.nombre || req.user.username} ${accion === 'imprimir' ? 'imprimió' : 'descargó'} ${d.codigo || ''} "${d.title}" (copia controlada, verificado con 2FA)`).catch(() => {});
+    res.json({ url, emitido: new Date().toISOString(), usuario: req.user.nombre || req.user.username });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 router.post('/documents', upload.single('file'), async (req, res) => {
   try {
     const { project_id, category, title, description, tags } = req.body;
@@ -966,9 +1061,9 @@ router.post('/documents', upload.single('file'), async (req, res) => {
 
     let file_path = null, file_name = null, file_size = null, mime_type = null;
     if (req.file) {
-      const result = await uploadToCloudinary(req.file.buffer, 'qubira/ti/documents', 'raw', req.file.originalname);
+      const result = await uploadToCloudinary(req.file.buffer, 'qubira/ti/documents', 'raw', arreglarNombre(req.file.originalname));
       file_path = result.secure_url;
-      file_name = req.file.originalname;
+      file_name = arreglarNombre(req.file.originalname);
       file_size = req.file.size;
       mime_type = req.file.mimetype;
     }
@@ -976,15 +1071,26 @@ router.post('/documents', upload.single('file'), async (req, res) => {
     const id = uid();
     // El área de origen la decide el servidor (no el navegador), para que la marca sea confiable (ISO 27001 A.8.15).
     const origen_area = (await getEmployeeArea(req.user.username)) || null;
-    await pool.query(`
-      INSERT INTO ti.documents (id,project_id,category,title,description,file_path,file_name,file_size,mime_type,tags,created_by,origen_area)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [id, project_id || null, category || 'general', title, description || null,
-        file_path, file_name, file_size, mime_type, tags || null, req.user.id, origen_area]
-    );
+    const categoria = CATEGORIA_DOC[category] ? category : 'general';
+    let codigo = null;
+    await CodifDocs.asegurarCodificacion();
+    const cli = await pool.connect();
+    try {
+      await cli.query('BEGIN');
+      const asignado = await asignarCodigoDoc(cli, { categoria, area: origen_area || 'OTI' });
+      codigo = asignado.codigo;
+      await cli.query(`
+        INSERT INTO ti.documents (id,project_id,category,title,description,file_path,file_name,file_size,mime_type,tags,created_by,origen_area,codigo,detalle,version)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,1)`,
+        [id, project_id || null, categoria, title, description || null,
+          file_path, file_name, file_size, mime_type, tags || null, req.user.id, origen_area, codigo, asignado.detalle]
+      );
+      await cli.query('COMMIT');
+    } catch (e) { await cli.query('ROLLBACK').catch(() => {}); throw e; }
+    finally { cli.release(); }
     await logActivity(project_id, req.user.id, 'document_uploaded',
-      `Documento "${title}" subido por ${req.user.nombre || req.user.username}${AREAS_DIRECCION.includes(origen_area) ? ` desde ${origen_area}` : ''}`);
-    res.status(201).json({ id });
+      `Documento ${codigo || ''} "${title}" subido por ${req.user.nombre || req.user.username}${AREAS_DIRECCION.includes(origen_area) ? ` desde ${origen_area}` : ''}`);
+    res.status(201).json({ id, codigo });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
