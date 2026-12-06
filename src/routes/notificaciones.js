@@ -12,6 +12,7 @@ const yo = req => String(req.user.username || '').toLowerCase();
 
 router.get('/', async (req, res) => {
   try {
+    await require('../lib/agendaRecordatorios').generar(); // recordatorios de agenda al día
     const [{ rows }, { rows: [c] }] = await Promise.all([
       pool.query('SELECT id, titulo, texto, modulo, tipo, referencia, leida, creada FROM notif.avisos WHERE usuario = $1 ORDER BY creada DESC LIMIT 50', [yo(req)]),
       pool.query('SELECT COUNT(*)::int AS n FROM notif.avisos WHERE usuario = $1 AND NOT leida', [yo(req)]),

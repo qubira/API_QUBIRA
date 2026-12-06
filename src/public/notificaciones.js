@@ -22,6 +22,11 @@
     '.qbn-cab button{border:0;background:none;color:#4f46e5;font-weight:600;cursor:pointer;font-size:12.5px}.qbn-lista{overflow:auto;padding:4px 0}',
     '.qbn-it{padding:10px 14px;border-bottom:1px solid #f3f4f6;display:grid;gap:2px;cursor:pointer}.qbn-it:hover{background:#f9fafb}.qbn-it.nueva{background:#eef2ff}',
     '.qbn-it b{font-size:13.5px}.qbn-it span{color:#4b5563;font-size:12.5px}.qbn-it i{color:#9ca3af;font-size:11.5px;font-style:normal}.qbn-vacio{padding:22px 14px;text-align:center;color:#6b7280}',
+    '.qbn-pops{position:fixed;right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(114px + env(safe-area-inset-bottom,0px));z-index:10002;display:flex;flex-direction:column;gap:8px;width:min(360px,calc(100vw - 28px))}',
+    '.qbn-pop{background:#111827;color:#fff;border-left:5px solid #f59e0b;border-radius:12px;padding:12px 14px;box-shadow:0 12px 30px rgba(0,0,0,.35);display:grid;gap:4px;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;animation:qbnIn .25s ease-out}',
+    '.qbn-pop b{font-size:14.5px}.qbn-pop span{color:#d1d5db;font-size:12.5px;word-break:break-word}.qbn-pop div{display:flex;gap:8px;margin-top:6px}',
+    '.qbn-pop button{border:0;border-radius:8px;padding:6px 12px;font:600 12.5px system-ui,sans-serif;cursor:pointer;background:#374151;color:#fff}.qbn-pop button[data-ver]{background:#f59e0b;color:#111827}',
+    '@keyframes qbnIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion: reduce){.qbn-pop{animation:none}}',
     '@media (prefers-color-scheme: dark){.qbn-pan{background:#161b2e;color:#e8ebf5;border-color:#2a3150}.qbn-cab{border-color:#2a3150}.qbn-it{border-color:#20263d}.qbn-it:hover{background:#1c2238}.qbn-it.nueva{background:#262352}.qbn-it span{color:#9aa3bf}}',
   ].join('');
   var btn, pan, datos = { sin_leer: 0, avisos: [] }, temporizador = null;
@@ -34,10 +39,37 @@
     n.hidden = !datos.sin_leer; n.textContent = datos.sin_leer > 99 ? '99+' : datos.sin_leer;
     btn.setAttribute('aria-label', 'Notificaciones' + (datos.sin_leer ? ': ' + datos.sin_leer + ' sin leer' : ''));
     pan.querySelector('.qbn-lista').innerHTML = datos.avisos.length ? datos.avisos.map(function (a) {
-      return '<div class="qbn-it' + (a.leida ? '' : ' nueva') + '" data-id="' + a.id + '" role="button" tabindex="0"><b>' + esc(a.titulo) + '</b>' + (a.texto ? '<span>' + esc(a.texto) + '</span>' : '') + '<i>' + esc(hace(a.creada)) + '</i></div>';
+      return '<div class="qbn-it' + (a.leida ? '' : ' nueva') + '" data-id="' + a.id + '" data-tipo="' + esc(a.tipo || '') + '" data-ref="' + esc(a.referencia || '') + '" role="button" tabindex="0"><b>' + esc(a.titulo) + '</b>' + (a.texto ? '<span>' + esc(a.texto) + '</span>' : '') + '<i>' + esc(hace(a.creada)) + '</i></div>';
     }).join('') : '<div class="qbn-vacio">No tienes notificaciones.</div>';
   }
-  function cargar() { return pedir('GET', '').then(function (j) { datos = j; pintar(); }).catch(function () { /* sin sesión o sin red: se reintenta luego */ }); }
+  function cargar() { return pedir('GET', '').then(function (j) { datos = j; pintar(); emergentes(); }).catch(function () { /* sin sesión o sin red: se reintenta luego */ }); }
+  /* Agenda: las alertas de actividades abren su gestión (confirmar, votar una reprogramación, cerrar) */
+  var AGENDA = API + '/api/public/agenda-gestion.js?v=2';
+  function abrirAgenda(ref) {
+    if (!ref) return;
+    var ir = function () { if (window.qbAgenda) window.qbAgenda.abrir(ref, { onCambio: cargar }); };
+    if (window.qbAgenda) return ir();
+    var sc = document.createElement('script'); sc.src = AGENDA; sc.setAttribute('data-token', CLAVES.join(',')); sc.onload = ir; document.head.appendChild(sc);
+  }
+  /* Recordatorios (10 y 5 min antes): ventana emergente, una sola vez por aviso */
+  var vistos = {};
+  try { vistos = JSON.parse(sessionStorage.getItem('qbn_vistos') || '{}'); } catch (e) { vistos = {}; }
+  function emergentes() {
+    var ahora = Date.now();
+    (datos.avisos || []).filter(function (a) { return a.tipo === 'agenda_recordatorio' && !a.leida && !vistos[a.id] && ahora - new Date(a.creada) < 12 * 60000; })
+      .slice(0, 3).forEach(function (a) {
+        vistos[a.id] = 1; try { sessionStorage.setItem('qbn_vistos', JSON.stringify(vistos)); } catch (e) { /* sin almacenamiento */ }
+        var caja = document.getElementById('qbn-pops');
+        if (!caja) { caja = document.createElement('div'); caja.id = 'qbn-pops'; caja.className = 'qbn-pops'; caja.setAttribute('aria-live', 'assertive'); document.body.appendChild(caja); }
+        var el = document.createElement('div'); el.className = 'qbn-pop'; el.setAttribute('role', 'alert');
+        el.innerHTML = '<b>' + esc(a.titulo) + '</b>' + (a.texto ? '<span>' + esc(a.texto) + '</span>' : '') + '<div><button type="button" data-ver>Ver actividad</button><button type="button" data-ok>Entendido</button></div>';
+        var quitar = function () { el.remove(); pedir('POST', '/' + a.id + '/leer').then(cargar).catch(function () {}); };
+        el.querySelector('[data-ok]').onclick = quitar;
+        el.querySelector('[data-ver]').onclick = function () { quitar(); abrirAgenda(a.referencia); };
+        caja.appendChild(el);
+        try { var t0 = document.title; document.title = '⏰ ' + a.titulo; setTimeout(function () { document.title = t0; }, 15000); } catch (e) { /* sin título */ }
+      });
+  }
   function montar() {
     if (btn || !token()) return;
     var st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
@@ -48,12 +80,14 @@
     document.body.appendChild(pan); document.body.appendChild(btn);
     btn.addEventListener('click', function () { pan.hidden = !pan.hidden; if (!pan.hidden) cargar(); });
     pan.querySelector('[data-todas]').addEventListener('click', function () { pedir('POST', '/leer-todas').then(cargar).catch(function () {}); });
-    var leer = function (it) { if (!it || !it.classList.contains('nueva')) return; it.classList.remove('nueva'); datos.sin_leer = Math.max(0, datos.sin_leer - 1); pintar(); pedir('POST', '/' + it.dataset.id + '/leer').catch(function () {}); };
+    var leer = function (it) {
+      if (it && /^agenda_/.test(it.dataset.tipo || '') && it.dataset.ref) { pan.hidden = true; abrirAgenda(it.dataset.ref); }
+      if (!it || !it.classList.contains('nueva')) return; it.classList.remove('nueva'); datos.sin_leer = Math.max(0, datos.sin_leer - 1); pintar(); pedir('POST', '/' + it.dataset.id + '/leer').catch(function () {}); };
     pan.addEventListener('click', function (e) { leer(e.target.closest('.qbn-it')); });
     pan.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') leer(e.target.closest('.qbn-it')); if (e.key === 'Escape') { pan.hidden = true; btn.focus(); } });
     document.addEventListener('click', function (e) { if (!pan.hidden && !pan.contains(e.target) && !btn.contains(e.target)) pan.hidden = true; });
     cargar();
-    temporizador = setInterval(function () { if (!document.hidden) cargar(); }, 60000);
+    temporizador = setInterval(cargar, 60000); // también en segundo plano: los recordatorios de agenda no pueden esperar
     document.addEventListener('visibilitychange', function () { if (!document.hidden) cargar(); });
   }
   // La sesión puede guardarse después de cargar la página (inicio de sesión): se reintenta
