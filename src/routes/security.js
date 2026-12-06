@@ -1051,4 +1051,107 @@ router.get('/storage/history', requirePrivileged, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+/* ─── Actividad de un usuario en un día (hora de Lima) ────────────────
+   Para la investigación de una alerta perimetral (ISO 27001 A.5.25/A.5.28,
+   A.8.15/A.8.16): sesiones e intentos de acceso, ubicaciones, todo lo que
+   hizo en cada módulo según la auditoría, documentos que firmó y si sigue
+   conectado. Solo DST o la Alta Dirección (requirePrivileged). */
+const MODULO_RUTA = {
+  ti: 'OTI', rrhh: 'ORH', usuarios: 'Usuarios', comercial: 'ODN', opp: 'OPP', odacl: 'ODACL', ocm: 'OCM',
+  soporte: 'Soporte', security: 'DST', audit: 'DST', analytics: 'Analítica', calendar: 'Calendario',
+  documentos: 'Registro de documentos', 'proyecto-flujo': 'Flujo de proyectos', 'casos-derivados': 'Casos derivados',
+  notificaciones: 'Notificaciones', sgi: 'Sistema de gestión', scrum: 'Scrum', divisas: 'Divisas', auth: 'Sesión',
+};
+const RECURSO_ES = {
+  projects: 'proyectos', tasks: 'tareas', documents: 'documentos', 'informes-estado': 'documentación', empleados: 'empleados',
+  contracts: 'contratos', clients: 'clientes', proformas: 'proformas', notificaciones: 'notificaciones', locations: 'ubicaciones',
+  users: 'usuarios', sessions: 'sesiones', logs: 'auditoría', pendientes: 'pendientes', ruta: 'ruta', calidad: 'calidad',
+  auditorias: 'auditorías', comments: 'comentarios', members: 'miembros', technologies: 'tecnologías', dashboard: 'panel',
+  me: 'sus datos', 'doc-verificacion': 'verificación 2FA', descarga: 'descarga', emitir: 'emisión', edicion: 'edición',
+  geofence: 'perímetro', ip: 'IP', storage: 'almacenamiento', casos: 'casos', eventos: 'eventos', constancias: 'constancias',
+};
+const VERBO_ACCION = {
+  view: 'Consultó', create: 'Registró', update: 'Actualizó', delete: 'Eliminó', login: 'Inició sesión', logout: 'Cerró sesión',
+  access_denied: 'Acceso denegado', DOC_DESCARGAR: 'Descargó documento', DOC_IMPRIMIR: 'Imprimió documento',
+  account_suspended: 'Cuenta suspendida', account_unsuspended: 'Cuenta reactivada', session_revoked: 'Sesión cerrada por admin',
+  account_locked: 'Cuenta bloqueada', permission_change: 'Cambió permisos', handoff_used: 'Entró a un módulo (traspaso)',
+};
+function describirEvento(r) {
+  const seg = String(r.path || '').replace(/^\/api\//, '').split('/').filter(Boolean);
+  const modulo = MODULO_RUTA[seg[0]] || (seg[0] ? seg[0].toUpperCase() : '—');
+  const partes = seg.slice(1).filter(x => !/^\d+$|^[0-9a-f-]{16,}$/i.test(x) && !/^[A-Z]{2,5}-[A-Z]{2,4}-/.test(x));
+  const codigo = seg.find(x => /^[A-Z]{2,5}-[A-Z]{2,4}-/.test(decodeURIComponent(x)));
+  const recurso = partes.map(x => RECURSO_ES[x] || x.replace(/-/g, ' ')).join(' › ');
+  const verbo = VERBO_ACCION[r.action_type] || r.action_type;
+  let detalle = null;
+  if (r.body) {
+    try {
+      const b = JSON.parse(r.body);
+      const etiqueta = ['titulo', 'title', 'nombre', 'name', 'accion', 'estado', 'asunto', 'codigo', 'comentario'].map(k => b[k]).find(v => typeof v === 'string' && v.trim());
+      detalle = etiqueta ? String(etiqueta).slice(0, 140) : Object.keys(b).slice(0, 6).join(', ');
+    } catch { detalle = null; }
+  }
+  return { modulo, verbo, recurso, codigo: codigo ? decodeURIComponent(codigo) : null, detalle };
+}
+
+router.get('/actividad-dia', requirePrivileged, async (req, res) => {
+  try {
+    const uid = parseInt(req.query.usuario_id, 10);
+    const fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.fecha || '')) ? req.query.fecha : null;
+    if (!uid || !fecha) return res.status(400).json({ error: 'Falta el usuario o la fecha' });
+    const { rows: [u] } = await pool.query(`
+      SELECT u.id, u.username, u.nombre, u.apellidos, u.estado, c.nombre AS area, cg.nombre AS cargo
+      FROM usuarios u
+      LEFT JOIN rrhh.empleados e ON lower(e.usuario) = lower(u.username)
+      LEFT JOIN rrhh.catalogos c ON c.id = e.area_trabajo_id
+      LEFT JOIN rrhh.catalogos cg ON cg.id = e.cargo_id
+      WHERE u.id = $1`, [uid]);
+    if (!u) return res.status(404).json({ error: 'Usuario no encontrado' });
+    const DIA = `(x.created_at AT TIME ZONE 'America/Lima')::date = $2::date`;
+    const [ubic, intentos, eventos, docs, sesiones] = await Promise.all([
+      pool.query(`SELECT x.latitude, x.longitude, x.accuracy, x.address, x.ip_address, x.user_agent, x.created_at
+        FROM security.login_locations x WHERE x.usuario_id = $1 AND ${DIA} ORDER BY x.created_at`, [uid, fecha]),
+      pool.query(`SELECT x.ip, x.success, x.user_agent, x.created_at FROM security.login_attempts x
+        WHERE lower(x.username) = lower($1) AND ${DIA} ORDER BY x.created_at`, [u.username, fecha]),
+      pool.query(`SELECT x.method, x.path, x.action_type, x.body, x.ip, x.status_code, x.created_at FROM audit.logs x
+        WHERE x.user_id = $1 AND ${DIA} ORDER BY x.created_at LIMIT 3000`, [uid, fecha]),
+      pool.query(`SELECT x.accion, x.area, x.comentario, x.fecha AS created_at, d.codigo, d.titulo
+        FROM doc.ruta x JOIN doc.documentos d ON d.id = x.documento_id
+        WHERE lower(x.usuario) = lower($1) AND x.fecha IS NOT NULL AND (x.fecha AT TIME ZONE 'America/Lima')::date = $2::date
+        ORDER BY x.fecha`, [u.username, fecha]).catch(() => ({ rows: [] })),
+      pool.query(`SELECT x.ip_address, x.user_agent, x.created_at, x.expires_at, x.location_address, (x.expires_at > now()) AS activa
+        FROM sesiones x WHERE x.usuario_id = $1 AND ${DIA} ORDER BY x.created_at`, [uid, fecha]).catch(() => ({ rows: [] })),
+    ]);
+    const ev = eventos.rows.map(r => ({ hora: r.created_at, metodo: r.method, tipo: r.action_type, ip: r.ip, estado_http: r.status_code, ...describirEvento(r) }));
+    const porModulo = {};
+    for (const e of ev) {
+      const m = porModulo[e.modulo] || (porModulo[e.modulo] = { modulo: e.modulo, total: 0, cambios: 0, primera: e.hora, ultima: e.hora });
+      m.total++; if (e.metodo !== 'GET') m.cambios++; m.ultima = e.hora;
+    }
+    const ips = [...new Set([...ev.map(e => e.ip), ...ubic.rows.map(x => x.ip_address), ...intentos.rows.map(x => x.ip)].filter(Boolean))];
+    const ultimo = ev.length ? ev[ev.length - 1] : null;
+    const { rows: [activa] } = await pool.query('SELECT count(*)::int AS n FROM sesiones WHERE usuario_id = $1 AND expires_at > now()', [uid]).catch(() => ({ rows: [{ n: 0 }] }));
+    const minutosDesdeUltimo = ultimo ? Math.round((Date.now() - new Date(ultimo.hora).getTime()) / 60000) : null;
+    res.json({
+      ok: true, fecha,
+      usuario: { ...u, nombre_completo: [u.nombre, u.apellidos].filter(Boolean).join(' ') },
+      ahora: {
+        sesiones_activas: activa ? activa.n : 0,
+        en_linea: !!(activa && activa.n && minutosDesdeUltimo != null && minutosDesdeUltimo <= 15),
+        ultima_accion: ultimo, minutos_desde_ultima: minutosDesdeUltimo,
+      },
+      resumen: {
+        primera: ev[0]?.hora || ubic.rows[0]?.created_at || null, ultima: ultimo?.hora || null,
+        total: ev.length, cambios: ev.filter(e => e.metodo !== 'GET').length,
+        denegados: ev.filter(e => e.tipo === 'access_denied').length,
+        descargas: ev.filter(e => /DOC_DESCARGAR|DOC_IMPRIMIR/.test(e.tipo)).length,
+        intentos_fallidos: intentos.rows.filter(x => !x.success).length, ips,
+      },
+      modulos: Object.values(porModulo).sort((a, b) => b.total - a.total),
+      ubicaciones: ubic.rows, intentos: intentos.rows, sesiones: sesiones.rows, documentos: docs.rows, eventos: ev,
+    });
+    logSecurityEvent({ userId: req.user.id, path: `/api/security/actividad-dia/${uid}/${fecha}`, actionType: 'view', ip: sec.clientIp(req), statusCode: 200 }).catch(() => {});
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 module.exports = router;
