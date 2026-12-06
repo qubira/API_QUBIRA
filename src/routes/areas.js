@@ -60,6 +60,7 @@ const BANDEJA_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'bandeja
 const FLUJO_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'flujo-proyecto.js'), 'utf8');
 const CASOS_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'casos-derivados.js'), 'utf8');
 const NOTIF_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'notificaciones.js'), 'utf8');
+const AGENDA_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'agenda-gestion.js'), 'utf8');
 const SGI_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'sgi.js'), 'utf8');
 const SCRUM_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'scrum.js'), 'utf8');
 const SESION_RED_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'sesion-red.js'), 'utf8');
@@ -97,6 +98,11 @@ publico.get('/notificaciones.js', (req, res) => {
   res.send(NOTIF_JS);
 });
 // Tablero Scrum del proyecto (ADG/GG y OTI)
+// Gestión de actividades de la agenda: asistencia, cierre y reprogramación por consenso (todos los módulos)
+publico.get('/agenda-gestion.js', (req, res) => {
+  res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=600' });
+  res.send(AGENDA_JS);
+});
 publico.get('/sgi.js', (req, res) => {
   res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=600' });
   res.send(SGI_JS);

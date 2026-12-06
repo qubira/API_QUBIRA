@@ -44,7 +44,7 @@
   }
   function cargar() { return pedir('GET', '').then(function (j) { datos = j; pintar(); emergentes(); }).catch(function () { /* sin sesión o sin red: se reintenta luego */ }); }
   /* Agenda: las alertas de actividades abren su gestión (confirmar, votar una reprogramación, cerrar) */
-  var AGENDA = API + '/api/public/agenda-gestion.js?v=2';
+  var AGENDA = API + '/api/public/agenda-gestion.js?v=3';
   function abrirAgenda(ref) {
     if (!ref) return;
     var ir = function () { if (window.qbAgenda) window.qbAgenda.abrir(ref, { onCambio: cargar }); };
@@ -56,13 +56,13 @@
   try { vistos = JSON.parse(sessionStorage.getItem('qbn_vistos') || '{}'); } catch (e) { vistos = {}; }
   function emergentes() {
     var ahora = Date.now();
-    (datos.avisos || []).filter(function (a) { return a.tipo === 'agenda_recordatorio' && !a.leida && !vistos[a.id] && ahora - new Date(a.creada) < 12 * 60000; })
+    (datos.avisos || []).filter(function (a) { return !a.leida && !vistos[a.id] && ((a.tipo === 'agenda_recordatorio' && ahora - new Date(a.creada) < 12 * 60000) || (a.tipo === 'agenda_invitacion' && ahora - new Date(a.creada) < 24 * 36e5)); })
       .slice(0, 3).forEach(function (a) {
         vistos[a.id] = 1; try { sessionStorage.setItem('qbn_vistos', JSON.stringify(vistos)); } catch (e) { /* sin almacenamiento */ }
         var caja = document.getElementById('qbn-pops');
         if (!caja) { caja = document.createElement('div'); caja.id = 'qbn-pops'; caja.className = 'qbn-pops'; caja.setAttribute('aria-live', 'assertive'); document.body.appendChild(caja); }
         var el = document.createElement('div'); el.className = 'qbn-pop'; el.setAttribute('role', 'alert');
-        el.innerHTML = '<b>' + esc(a.titulo) + '</b>' + (a.texto ? '<span>' + esc(a.texto) + '</span>' : '') + '<div><button type="button" data-ver>Ver actividad</button><button type="button" data-ok>Entendido</button></div>';
+        el.innerHTML = '<b>' + esc(a.titulo) + '</b>' + (a.texto ? '<span>' + esc(a.texto) + '</span>' : '') + '<div><button type="button" data-ver>' + (a.tipo === 'agenda_invitacion' ? 'Confirmar asistencia' : 'Ver actividad') + '</button><button type="button" data-ok>Entendido</button></div>';
         var quitar = function () { el.remove(); pedir('POST', '/' + a.id + '/leer').then(cargar).catch(function () {}); };
         el.querySelector('[data-ok]').onclick = quitar;
         el.querySelector('[data-ver]').onclick = function () { quitar(); abrirAgenda(a.referencia); };

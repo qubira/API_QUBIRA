@@ -37,7 +37,7 @@
   var REP = { pendiente: ['Esperando respuestas', 'warn'], aprobada: ['Aplicada', 'ok'], rechazada: ['Rechazada', 'no'], retirada: ['Retirada', 'gris'], vencida: ['Vencida', 'gris'], conflicto: ['Sin aplicar (cruce de horario)', 'no'] };
   var MOTIVOS_NO = ['Falta de quórum', 'Imprevisto del organizador', 'Problema técnico / de conexión', 'Se cruzó con una actividad prioritaria', 'Se resolvió por otro medio', 'Otro'];
   var ACCION = {
-    asistencia_confirmada: 'confirmó su asistencia', asistencia_declinada: 'declinó su asistencia', asistencia_corregida: 'corrigió su asistencia',
+    invitacion_enviada: 'agendó y pidió confirmación a los participantes', asistencia_confirmada: 'confirmó su asistencia', asistencia_declinada: 'declinó su asistencia', asistencia_corregida: 'corrigió su asistencia',
     reprogramacion_propuesta: 'propuso reprogramar', reprogramacion_aceptada: 'aceptó la reprogramación', reprogramacion_rechazada: 'rechazó la reprogramación',
     reprogramacion_retirada: 'retiró su propuesta', reprogramada: 'reprogramación aplicada (todos aceptaron)', reprogramacion_conflicto: 'reprogramación sin aplicar por cruce de horario',
     cerrada_realizada: 'cerró la actividad: se realizó', cerrada_no_realizada: 'cerró la actividad: no se realizó', cancelada: 'canceló la actividad', eliminada: 'eliminó la actividad',
@@ -96,6 +96,15 @@
     if (d.empezo) return bd(['En curso', 'info']);
     return bd(['Programada', 'gris']);
   }
+  function lugarHtml(d) {
+    var v = d.modality === 'virtual';
+    if (d.location) {
+      var href = v ? (/^https?:\/\//i.test(d.location) ? d.location : 'https://' + d.location) : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(d.location);
+      return '<div class="qag-aviso ok" style="margin-bottom:10px">' + (v ? '🎥 <b>Link de la reunión:</b> ' : '📍 <b>Dirección:</b> ') + '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + esc(d.location) + '</a></div>';
+    }
+    if (d.location_oculto) return '<div class="qag-aviso warn" style="margin-bottom:10px">🔒 ' + (v ? 'El link de la reunión' : 'La dirección') + ' se muestra cuando confirmes tu asistencia.' + (d.puede && d.puede.rsvp ? ' <button type="button" class="qag-b ok" data-a="confirmar" style="margin-left:6px">✓ Confirmo asistencia</button>' : '') + '</div>';
+    return '<div class="qag-muted" style="margin-bottom:10px">' + (v ? 'Virtual · sin link registrado' : 'Presencial · sin dirección registrada') + '</div>';
+  }
   function filaParticipante(p, d) {
     var asis = p.asistencia ? bd(ASIS[p.asistencia] || [p.asistencia, 'gris']) : (d.resultado === 'realizada' ? bd(['Sin registro', 'gris']) : '—');
     var rs = p.tipo === 'external' ? '<span class="qag-muted">Externo</span>' : (p.rsvp ? bd(RSVP[p.rsvp]) : '<span class="qag-muted">Sin respuesta</span>');
@@ -149,6 +158,7 @@
     document.getElementById('qag-tit').textContent = d.title;
     var p = d.puede || {}, mi = d.mi;
     var cab = '<div class="qag-fila" style="margin-bottom:10px">' + estadoGeneral(d) + '<span>' + esc(fLarga(d.fecha)) + ' · ' + hh(d.start_time) + '–' + hh(d.end_time) + '</span>'
+      + '</div>' + lugarHtml(d) + '<div>'
       + (d.reprogramaciones ? bd(['Reprogramada ' + d.reprogramaciones + (d.reprogramaciones > 1 ? ' veces' : ' vez') + ' · original ' + fh(d.fecha_original) + ' ' + hh(d.inicio_original), d.reprogramaciones > 2 ? 'no' : 'warn']) : '') + '</div>';
     var res = '';
     if (d.resultado) res = '<div class="qag-aviso ' + (d.resultado === 'realizada' ? 'ok' : 'no') + '"><b>' + (d.resultado === 'realizada' ? 'Se realizó' : 'No se realizó') + '</b> — registrado por ' + esc(d.resultado_por_nombre || '—') + ' el ' + esc(cuando(d.resultado_en)) + (d.resultado_motivo ? '<br>' + esc(d.resultado_motivo) : '') + '</div>';

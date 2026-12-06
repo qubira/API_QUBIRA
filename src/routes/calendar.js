@@ -423,7 +423,7 @@ router.post('/team-plan', requireModuleAccess('COMERCIAL', 'ODN', 'ADG', 'GG'), 
             [uid(), id, uidPart, esInicio ? 'Equipo de inicio' : 'Equipo de entrega', it.fecha, it.hora_inicio, it.hora_fin, modality]
           );
         }
-        creadas.push({ id, fecha: it.fecha, hora_inicio: it.hora_inicio, title });
+        creadas.push({ id, fecha: it.fecha, hora_inicio: it.hora_inicio, title, participantes: it.participantes.map(Number) });
       }
       await client.query('COMMIT');
     } catch (e) {
@@ -434,7 +434,8 @@ router.post('/team-plan', requireModuleAccess('COMERCIAL', 'ODN', 'ADG', 'GG'), 
       throw e;
     } finally { client.release(); }
 
-    res.status(201).json({ created: creadas, warnings: conflictos });
+    for (const c of creadas) invitar(c.id, c.participantes, req);
+    res.status(201).json({ created: creadas.map(({ participantes, ...c }) => c), warnings: conflictos });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -521,7 +522,7 @@ router.get('/meetings', async (req, res) => {
       const canSeeDetail = m.project_id
         ? await ti.helpers.canAccessProject(req, m.project_id)
         : (privileged || (viewerArea && m.area && viewerArea === String(m.area).toUpperCase()) || myMeetingIds.has(m.id));
-      result.push(applyVisibility(m, canSeeDetail));
+      result.push(applyVisibility(ocultarLugar(m, req.user.id), canSeeDetail));
     }
     res.json(result);
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -541,6 +542,7 @@ router.get('/meetings/:id', async (req, res) => {
 
     const { rows: participants } = await pool.query(`
       SELECT mp.meeting_id, mp.user_id, mp.role, mp.participant_type, mp.external_name, mp.external_kind,
+             mp.rsvp, mp.rsvp_motivo, mp.asistencia,
              u.nombre AS user_name, c.nombre AS user_area, COALESCE(sc.nombre, cg.nombre, e.cargo) AS user_cargo
       FROM calendar.meeting_participants mp
       LEFT JOIN public.usuarios u ON u.id = mp.user_id
@@ -557,7 +559,7 @@ router.get('/meetings/:id', async (req, res) => {
     const canSeeDetail = m.project_id
       ? await ti.helpers.canAccessProject(req, m.project_id)
       : (privileged || (myArea && m.area && myArea === String(m.area).toUpperCase()) || amParticipant);
-    res.json(applyVisibility(m, canSeeDetail));
+    res.json(applyVisibility(ocultarLugar(m, req.user.id), canSeeDetail));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -667,10 +669,11 @@ router.post('/meetings', async (req, res) => {
          fields.area, fields.meeting_type, fields.project_id, req.user.id, fields.related_project_ids.filter(x => x !== fields.project_id)]
       );
       for (const p of internalList) {
+        const soyYo = String(p.user_id) === String(req.user.id);
         await client.query(`
-          INSERT INTO calendar.meeting_participants (id, meeting_id, participant_type, user_id, role, time_range, modality)
-          VALUES ($1,$2,'internal',$3,$4, tsrange(($5::date + $6::time)::timestamp, ($5::date + $7::time)::timestamp, '[)'), $8)`,
-          [uid(), id, p.user_id, p.role || null, fields.date, fields.start_time, fields.end_time, fields.modality]
+          INSERT INTO calendar.meeting_participants (id, meeting_id, participant_type, user_id, role, time_range, modality, rsvp, rsvp_en)
+          VALUES ($1,$2,'internal',$3,$4, tsrange(($5::date + $6::time)::timestamp, ($5::date + $7::time)::timestamp, '[)'), $8, $9, CASE WHEN $9::text IS NULL THEN NULL ELSE now() END)`,
+          [uid(), id, p.user_id, p.role || null, fields.date, fields.start_time, fields.end_time, fields.modality, soyYo ? 'confirmado' : null]
         );
       }
       for (const ext of externalList) {
@@ -685,6 +688,7 @@ router.post('/meetings', async (req, res) => {
         await ti.helpers.logActivity(pid, req.user.id, 'meeting_scheduled',
           `${req.user.nombre || req.user.username} agendó la reunión "${fields.title}" (${fields.date} ${fields.start_time.slice(0,5)}–${fields.end_time.slice(0,5)})`);
       }
+      invitar(id, internalList.map(p => p.user_id), req);
       res.status(201).json({ id });
     } catch (e) {
       await client.query('ROLLBACK');
@@ -709,6 +713,11 @@ router.put('/meetings/:id', async (req, res) => {
     const previos = [old.project_id, ...(old.related_project_ids || [])].filter(Boolean);
     req._proyectosPrevios = previos;
     if (!Array.isArray(req.body.project_ids)) req.body.project_ids = previos; // clientes antiguos: se conservan
+    if (old.location && String(old.created_by) !== String(req.user.id)) {
+      const { rows: [yoPart] } = await pool.query("SELECT rsvp FROM calendar.meeting_participants WHERE meeting_id=$1 AND participant_type='internal' AND user_id=$2", [req.params.id, req.user.id]);
+      if (yoPart && yoPart.rsvp !== 'confirmado') req.body.location = old.location;
+    }
+    if (req.body.location_oculto) req.body.location = old.location;
     const v = await validateAndBuildMeeting(req, { requireProjectAccess: false });
     if (v.error) return res.status(v.error[0]).json({ error: v.error[1] });
     const { fields, internalList, externalList, myArea, privileged } = v;
@@ -770,6 +779,7 @@ router.put('/meetings/:id', async (req, res) => {
         await ti.helpers.logActivity(pid, req.user.id, previos.includes(pid) ? 'meeting_updated' : 'meeting_scheduled',
           `${req.user.nombre || req.user.username} ${previos.includes(pid) ? 'editó' : 'vinculó'} la reunión "${fields.title}" (${fields.date} ${fields.start_time.slice(0,5)}–${fields.end_time.slice(0,5)})`);
       }
+      invitar(req.params.id, ids.filter(u => !previoDe.has(String(u))), req);
       res.json({ message: 'Actualizado' });
     } catch (e) {
       await client.query('ROLLBACK');
@@ -819,6 +829,31 @@ router.delete('/meetings/:id', async (req, res) => {
     res.json({ message: 'Eliminada' });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
+
+/* Link o dirección: un participante interno los ve recién cuando confirma su asistencia
+   (quien agenda siempre los ve). Así el acceso a la reunión queda ligado a una confirmación
+   registrada (ISO 27001 A.5.15, mínimo privilegio). */
+function ocultarLugar(m, viewerId) {
+  if (!m.location || String(m.created_by) === String(viewerId)) return m;
+  const yo = (m.participants || []).find(p => p.participant_type === 'internal' && String(p.user_id) === String(viewerId));
+  return yo && yo.rsvp !== 'confirmado' ? { ...m, location: null, location_oculto: true } : m;
+}
+/* Solicitud de confirmación a quienes se agregó (no a quien agenda) */
+function invitar(meetingId, userIds, req) {
+  const ids = [...new Set((userIds || []).map(Number).filter(u => u && String(u) !== String(req.user.id)))];
+  if (!ids.length) return;
+  N.despues(async () => {
+    const { rows: [m] } = await pool.query("SELECT title, to_char(meeting_date,'YYYY-MM-DD') AS fecha, start_time, end_time, modality FROM calendar.meetings WHERE id=$1", [meetingId]);
+    if (!m) return 0;
+    const { rows: us } = await pool.query('SELECT username FROM public.usuarios WHERE id = ANY($1)', [ids]);
+    await bitacora(meetingId, req.user.id, 'invitacion_enviada', { personas: ids.length });
+    return N.escribir(us.map(u => u.username), {
+      titulo: `📅 Confirma tu asistencia: "${m.title}"`,
+      texto: `${req.user.nombre || req.user.username} te agendó para el ${fh(m.fecha)} ${hh(m.start_time)}–${hh(m.end_time)} (${m.modality === 'virtual' ? 'virtual' : 'presencial'}). El ${m.modality === 'virtual' ? 'link' : 'lugar'} se muestra cuando confirmes.`,
+      modulo: 'CALENDARIO', tipo: 'agenda_invitacion', referencia: meetingId,
+    });
+  });
+}
 
 /* ============================================================
    Gestión de la actividad (Mi agenda)
@@ -977,7 +1012,9 @@ router.get('/meetings/:id/gestion', async (req, res) => {
     }
     const yaVote = pend && yo && pend.votos.some(v => String(v.user_id) === String(req.user.id));
     res.json({
-      id: m.id, title: m.title, area: m.area, meeting_type: m.meeting_type, modality: m.modality, location: m.location,
+      id: m.id, title: m.title, area: m.area, meeting_type: m.meeting_type, modality: m.modality,
+      location: yo && yo.rsvp !== 'confirmado' && String(m.created_by) !== String(req.user.id) ? null : m.location,
+      location_oculto: !!(m.location && yo && yo.rsvp !== 'confirmado' && String(m.created_by) !== String(req.user.id)),
       fecha: m.fecha, start_time: m.start_time, end_time: m.end_time, status: m.status,
       resultado: m.resultado, resultado_motivo: m.resultado_motivo, resultado_por_nombre: m.resultado_por_nombre, resultado_en: m.resultado_en,
       reprogramaciones: m.reprogramaciones, fecha_original: m.fecha_orig, inicio_original: m.inicio_original,
@@ -1226,7 +1263,7 @@ router.get('/agenda/pendientes', async (req, res) => {
       pool.query(`SELECT m.id, m.title, to_char(m.meeting_date,'YYYY-MM-DD') AS fecha, m.start_time, m.end_time
         ${base} WHERE m.status <> 'cancelled' AND m.resultado IS NULL AND mp.rsvp IS NULL
           AND (m.meeting_date + m.start_time) > (now() AT TIME ZONE 'America/Lima')
-          AND m.meeting_date <= (now() AT TIME ZONE 'America/Lima')::date + 7
+          AND m.meeting_date <= (now() AT TIME ZONE 'America/Lima')::date + 60
         ORDER BY m.meeting_date, m.start_time LIMIT 20`, [req.user.id]),
     ]);
     res.json({ votar: votar.rows, cerrar: cerrar.rows, confirmar: confirmar.rows });
