@@ -415,6 +415,34 @@ router.post('/totp/verify', requireAuth, async (req, res) => {
   }
 });
 
+/* Descargar o imprimir un documento oficial desde cualquier panel (doc-seguro.js):
+   exige el código 2FA y deja la copia en la auditoría (ISO 27001 A.5.15, A.8.5, A.8.15).
+   Un código mal escrito responde 400 (no 401) para no cerrar la sesión del panel. */
+router.post('/doc-verificacion', requireAuth, async (req, res) => {
+  try {
+    const accion = req.body?.accion === 'imprimir' ? 'imprimir' : 'descargar';
+    const { valid, error } = await sec.verifyAccountTotp({
+      userId: req.user.id, username: req.user.username, code: req.body?.code,
+      ip: sec.clientIp(req), userAgent: req.headers['user-agent'],
+    });
+    if (!valid) {
+      const definitivo = /no tiene activada|suspendida|bloqueada/i.test(error || '');
+      return res.status(400).json({ ok: false, error: error || 'Código inválido', definitivo });
+    }
+    const limpio = v => String(v || '').replace(/[^\w\-. áéíóúñÁÉÍÓÚÑ]/g, '').slice(0, 60);
+    const ruta = `/doc/${accion}/${limpio(req.body?.modulo) || 'panel'}/${limpio(req.body?.codigo) || limpio(req.body?.titulo) || 'documento'}`;
+    try {
+      const { logSecurityEvent } = require('../lib/audit');
+      await logSecurityEvent({ userId: req.user.id, path: ruta, actionType: accion === 'imprimir' ? 'DOC_IMPRIMIR' : 'DOC_DESCARGAR', ip: sec.clientIp(req), statusCode: 200 });
+    } catch (e) { console.error('[AUTH] auditoría de copia:', e.message); }
+    const nombre = [req.user.nombre, req.user.apellidos].filter(Boolean).join(' ') || req.user.username;
+    res.json({ ok: true, usuario: nombre, emitido: new Date().toISOString() });
+  } catch (err) {
+    console.error('[AUTH] doc-verificacion:', err.message);
+    res.status(500).json({ ok: false, error: 'No se pudo verificar el código' });
+  }
+});
+
 /* Genera un secreto nuevo (reemplaza cualquiera anterior sin
    confirmar) y lo deja guardado ya cifrado, pero totp_enabled sigue
    en false hasta que /totp/confirm reciba un código válido — así

@@ -63,6 +63,7 @@ const NOTIF_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'notificac
 const SGI_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'sgi.js'), 'utf8');
 const SCRUM_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'scrum.js'), 'utf8');
 const SESION_RED_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'sesion-red.js'), 'utf8');
+const DOC_SEGURO_JS = fs.readFileSync(path.join(__dirname, '..', 'public', 'doc-seguro.js'), 'utf8');
 let cacheJer = { t: 0, d: null };
 publico.get('/jerarquia', async (req, res) => {
   try {
@@ -105,6 +106,11 @@ publico.get('/scrum.js', (req, res) => {
   res.send(SCRUM_JS);
 });
 // Política de inactividad de la sesión (Red de empresa) — todos los paneles
+/* Descarga e impresión con 2FA y marca de agua (todas las áreas) */
+publico.get('/doc-seguro.js', (req, res) => {
+  res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
+  res.send(DOC_SEGURO_JS);
+});
 publico.get('/sesion-red.js', (req, res) => {
   res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=600' });
   res.send(SESION_RED_JS);
