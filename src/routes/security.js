@@ -1222,6 +1222,65 @@ router.get('/actividad-dia', requirePrivileged, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+/* Perímetro corporativo vigente y prueba punto-en-polígono (la misma que usa la pantalla de DST) */
+async function perimetroVigente() {
+  const { rows: [geo] } = await pool.query('SELECT name, points FROM security.geofence_perimeter ORDER BY id DESC LIMIT 1').catch(() => ({ rows: [] }));
+  const puntos = geo && Array.isArray(geo.points) ? geo.points.map(p => Array.isArray(p) ? p : [p.lat, p.lng]) : null;
+  const dentro = (lat, lng) => {
+    if (!puntos || puntos.length < 3) return true;
+    let inside = false;
+    for (let i = 0, j = puntos.length - 1; i < puntos.length; j = i++) {
+      const [la1, ln1] = puntos[i], [la2, ln2] = puntos[j];
+      if (((ln1 > lng) !== (ln2 > lng)) && (lat < (la2 - la1) * (lng - ln1) / (ln2 - ln1) + la1)) inside = !inside;
+    }
+    return inside;
+  };
+  return { geo, puntos, dentro };
+}
+
+/* ─── Reporte de DST para la Presidencia del Directorio ───────────────
+   Al entrar al hub de módulos, el Presidente del Directorio (ADG) ve los
+   inicios de sesión fuera del perímetro que DST aún no reconoce, sin tener
+   que entrar a DST. Por ahora solo ese cargo (decisión de la Alta Dirección).
+   ISO 27001 A.5.24 / A.6.8: los eventos graves llegan a la dirección a tiempo. */
+async function esPresidenciaADG(username) {
+  const info = await require('../lib/jerarquia').infoCargo(username).catch(() => null);
+  if (!info) return false;
+  const puesto = String(info.subcargo || info.cargo || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return /presidente del directorio/.test(puesto) && canonArea(info.areaTrabajo || info.area) === 'ADG';
+}
+
+router.get('/alertas-presidencia', async (req, res) => {
+  try {
+    if (!(await esPresidenciaADG(req.user.username))) return res.json({ ok: true, visible: false });
+    await asegurarReconocidas().catch(() => {});
+    const { puntos, dentro } = await perimetroVigente();
+    if (!puntos || puntos.length < 3) return res.json({ ok: true, visible: true, perimetro: false, total: 0, alertas: [] });
+    const { rows } = await pool.query(`
+      SELECT l.id, l.usuario_id, l.latitude, l.longitude, l.address, l.ip_address, l.created_at,
+             u.nombre, u.apellidos, u.username, u.estado AS usuario_estado, c.nombre AS area,
+             EXISTS (SELECT 1 FROM sesiones s WHERE s.usuario_id = l.usuario_id AND s.expires_at > now()) AS sesion_activa
+      FROM security.login_locations l
+      JOIN usuarios u ON u.id = l.usuario_id
+      LEFT JOIN rrhh.empleados e ON lower(e.usuario) = lower(u.username)
+      LEFT JOIN rrhh.catalogos c ON c.id = e.area_trabajo_id
+      LEFT JOIN security.alertas_reconocidas ar ON ar.location_id = l.id
+      WHERE ar.location_id IS NULL AND l.latitude IS NOT NULL AND l.longitude IS NOT NULL
+        AND l.created_at > now() - interval '90 days'
+      ORDER BY l.created_at DESC LIMIT 500`);
+    const alertas = rows.filter(r => !dentro(Number(r.latitude), Number(r.longitude)));
+    res.json({
+      ok: true, visible: true, perimetro: true, total: alertas.length,
+      usuarios: new Set(alertas.map(a => a.usuario_id)).size,
+      en_vivo: alertas.filter(a => a.sesion_activa).length,
+      alertas: alertas.slice(0, 6).map(a => ({
+        id: a.id, usuario: [a.nombre, a.apellidos].filter(Boolean).join(' ') || a.username, username: a.username, area: a.area,
+        fecha: a.created_at, lugar: a.address, ip: a.ip_address, sesion_activa: a.sesion_activa, suspendida: a.usuario_estado === 'suspendido',
+      })),
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 /* ─── Expediente del usuario: historial general ───────────────────────
    Todo lo de una cuenta en un periodo (por defecto 90 días): perfil y
    estado, inicios y ubicaciones (DST marca cuáles quedaron fuera del
@@ -1280,17 +1339,7 @@ router.get('/expediente/:id', requirePrivileged, async (req, res) => {
         ORDER BY x.fecha DESC LIMIT 300`, [u.username, dias]).catch(() => vacio),
     ]);
     // Perímetro vigente: el servidor marca qué inicios quedaron fuera, igual que la pantalla de alertas
-    const { rows: [geo] } = await pool.query('SELECT name, points FROM security.geofence_perimeter ORDER BY id DESC LIMIT 1').catch(() => ({ rows: [] }));
-    const puntos = geo && Array.isArray(geo.points) ? geo.points.map(p => Array.isArray(p) ? p : [p.lat, p.lng]) : null;
-    const dentro = (lat, lng) => {
-      if (!puntos || puntos.length < 3) return true;
-      let inside = false;
-      for (let i = 0, j = puntos.length - 1; i < puntos.length; j = i++) {
-        const [la1, ln1] = puntos[i], [la2, ln2] = puntos[j];
-        if (((ln1 > lng) !== (ln2 > lng)) && (lat < (la2 - la1) * (lng - ln1) / (ln2 - ln1) + la1)) inside = !inside;
-      }
-      return inside;
-    };
+    const { geo, puntos, dentro } = await perimetroVigente();
     const ubicaciones = ubic.rows.map(l => ({ ...l, fuera: l.latitude != null && !dentro(Number(l.latitude), Number(l.longitude)) }));
     const alertas = ubicaciones.filter(l => l.fuera);
     const { rows: [act] } = await pool.query('SELECT count(*)::int AS n FROM sesiones WHERE usuario_id = $1 AND expires_at > now()', [uid]).catch(() => ({ rows: [{ n: 0 }] }));
