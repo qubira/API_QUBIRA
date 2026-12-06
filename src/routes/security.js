@@ -421,14 +421,19 @@ router.delete('/sessions/by-user/:userId', requirePrivileged, async (req, res) =
    ============================================================ */
 router.get('/locations', requirePrivileged, async (req, res) => {
   try {
+    await asegurarReconocidas();
     // 1. Historial de ubicaciones registradas
     const { rows: history } = await pool.query(`
       SELECT l.id, l.usuario_id, l.token, l.latitude, l.longitude, l.accuracy,
              l.ip_address, l.user_agent, l.address, l.created_at,
              u.nombre, u.apellidos, u.username, u.estado AS usuario_estado, u.avatar_color,
-             r.nombre AS rol, c.nombre AS area
+             r.nombre AS rol, c.nombre AS area,
+             CASE WHEN ar.location_id IS NOT NULL THEN json_build_object('clasificacion', ar.clasificacion, 'motivo', ar.motivo,
+               'reconocido_en', ar.reconocido_en, 'reconocido_por', trim(coalesce(ur.nombre,'') || ' ' || coalesce(ur.apellidos,''))) END AS reconocida
       FROM security.login_locations l
       JOIN usuarios u ON u.id = l.usuario_id
+      LEFT JOIN security.alertas_reconocidas ar ON ar.location_id = l.id
+      LEFT JOIN usuarios ur ON ur.id = ar.reconocido_por
       LEFT JOIN roles r ON r.id = u.rol_id
       LEFT JOIN rrhh.empleados e ON lower(e.usuario) = lower(u.username)
       LEFT JOIN rrhh.catalogos c ON c.id = e.area_trabajo_id
@@ -1051,6 +1056,60 @@ router.get('/storage/history', requirePrivileged, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+/* ─── Alertas perimetrales reconocidas ────────────────────────────────
+   Una alerta grave revisada por DST/ADG no se borra: queda en el historial
+   como «movimiento reconocido» con su clasificación, motivo, quién y cuándo
+   (ISO 27001 A.5.25 evaluación de eventos, A.5.27 aprender de incidentes). */
+const CLASIF_RECONOCIDA = ['Movimiento laboral autorizado', 'Trabajo remoto o comisión', 'Error de ubicación (GPS)', 'Otro'];
+let _reconocidasListo = null;
+function asegurarReconocidas() {
+  if (!_reconocidasListo) _reconocidasListo = pool.query(`
+    CREATE TABLE IF NOT EXISTS security.alertas_reconocidas (
+      location_id BIGINT PRIMARY KEY REFERENCES security.login_locations(id) ON DELETE CASCADE,
+      usuario_id INTEGER,
+      clasificacion TEXT NOT NULL,
+      motivo TEXT NOT NULL,
+      reconocido_por INTEGER,
+      reconocido_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+      ip TEXT
+    );
+    CREATE INDEX IF NOT EXISTS alertas_reconocidas_usuario_ix ON security.alertas_reconocidas (usuario_id, reconocido_en DESC);
+  `).catch(e => { _reconocidasListo = null; throw e; });
+  return _reconocidasListo;
+}
+
+router.post('/alertas/:id/reconocer', requirePrivileged, async (req, res) => {
+  try {
+    await asegurarReconocidas();
+    const id = parseInt(req.params.id, 10);
+    const motivo = String((req.body || {}).motivo || '').trim().slice(0, 600);
+    const clasificacion = CLASIF_RECONOCIDA.includes((req.body || {}).clasificacion) ? req.body.clasificacion : null;
+    if (!id) return res.status(400).json({ error: 'Alerta no válida' });
+    if (!clasificacion) return res.status(400).json({ error: 'Elige la clasificación del movimiento' });
+    if (motivo.length < 5) return res.status(400).json({ error: 'Escribe el motivo (qué se verificó)' });
+    const { rows: [loc] } = await pool.query('SELECT id, usuario_id FROM security.login_locations WHERE id = $1', [id]);
+    if (!loc) return res.status(404).json({ error: 'Alerta no encontrada' });
+    await pool.query(`INSERT INTO security.alertas_reconocidas (location_id, usuario_id, clasificacion, motivo, reconocido_por, ip)
+      VALUES ($1,$2,$3,$4,$5,$6)
+      ON CONFLICT (location_id) DO UPDATE SET clasificacion = EXCLUDED.clasificacion, motivo = EXCLUDED.motivo,
+        reconocido_por = EXCLUDED.reconocido_por, reconocido_en = now(), ip = EXCLUDED.ip`,
+      [id, loc.usuario_id, clasificacion, motivo, req.user.id, sec.clientIp(req)]);
+    logSecurityEvent({ userId: req.user.id, path: `/api/security/alertas/${id}/reconocer`, actionType: 'alerta_reconocida', ip: sec.clientIp(req), statusCode: 200 }).catch(() => {});
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* Reabrir: vuelve a ser alerta activa (queda registrado quién lo hizo) */
+router.delete('/alertas/:id/reconocer', requirePrivileged, async (req, res) => {
+  try {
+    await asegurarReconocidas();
+    const id = parseInt(req.params.id, 10);
+    await pool.query('DELETE FROM security.alertas_reconocidas WHERE location_id = $1', [id]);
+    logSecurityEvent({ userId: req.user.id, path: `/api/security/alertas/${id}/reabrir`, actionType: 'alerta_reabierta', ip: sec.clientIp(req), statusCode: 200 }).catch(() => {});
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 /* ─── Actividad de un usuario en un día (hora de Lima) ────────────────
    Para la investigación de una alerta perimetral (ISO 27001 A.5.25/A.5.28,
    A.8.15/A.8.16): sesiones e intentos de acceso, ubicaciones, todo lo que
@@ -1122,6 +1181,12 @@ router.get('/actividad-dia', requirePrivileged, async (req, res) => {
       pool.query(`SELECT x.ip_address, x.user_agent, x.created_at, x.expires_at, x.location_address, (x.expires_at > now()) AS activa
         FROM sesiones x WHERE x.usuario_id = $1 AND ${DIA} ORDER BY x.created_at`, [uid, fecha]).catch(() => ({ rows: [] })),
     ]);
+    await asegurarReconocidas().catch(() => {});
+    const { rows: historialAlertas } = await pool.query(`SELECT ar.location_id, ar.clasificacion, ar.motivo, ar.reconocido_en, l.created_at, l.address, l.ip_address,
+        trim(coalesce(ur.nombre,'') || ' ' || coalesce(ur.apellidos,'')) AS reconocido_por
+      FROM security.alertas_reconocidas ar JOIN security.login_locations l ON l.id = ar.location_id
+      LEFT JOIN usuarios ur ON ur.id = ar.reconocido_por
+      WHERE ar.usuario_id = $1 ORDER BY l.created_at DESC LIMIT 30`, [uid]).catch(() => ({ rows: [] }));
     const ev = eventos.rows.map(r => ({ hora: r.created_at, metodo: r.method, tipo: r.action_type, ip: r.ip, estado_http: r.status_code, ...describirEvento(r) }));
     const porModulo = {};
     for (const e of ev) {
@@ -1148,6 +1213,7 @@ router.get('/actividad-dia', requirePrivileged, async (req, res) => {
         intentos_fallidos: intentos.rows.filter(x => !x.success).length, ips,
       },
       modulos: Object.values(porModulo).sort((a, b) => b.total - a.total),
+      historial_alertas: historialAlertas,
       ubicaciones: ubic.rows, intentos: intentos.rows, sesiones: sesiones.rows, documentos: docs.rows, eventos: ev,
     });
     logSecurityEvent({ userId: req.user.id, path: `/api/security/actividad-dia/${uid}/${fecha}`, actionType: 'view', ip: sec.clientIp(req), statusCode: 200 }).catch(() => {});
