@@ -98,6 +98,11 @@ function asegurarCodificacion() {
       -- Áreas que revisan elegidas al crear (informes y planes): arman la ruta de ese documento
       ALTER TABLE doc.documentos ADD COLUMN IF NOT EXISTS revisores TEXT[];
       ALTER TABLE doc.documentos ADD COLUMN IF NOT EXISTS no_aprueba TEXT;
+      -- Ventana de edición del autor antes de la primera revisión: candado y revisión vigente
+      ALTER TABLE doc.documentos ADD COLUMN IF NOT EXISTS edicion_por TEXT;
+      ALTER TABLE doc.documentos ADD COLUMN IF NOT EXISTS edicion_desde TIMESTAMPTZ;
+      ALTER TABLE doc.documentos ADD COLUMN IF NOT EXISTS edicion_latido TIMESTAMPTZ;
+      ALTER TABLE doc.documentos ADD COLUMN IF NOT EXISTS revision INT NOT NULL DEFAULT 0;
       CREATE INDEX IF NOT EXISTS documentos_codigo_anterior_ix ON doc.documentos (codigo_anterior);
       CREATE INDEX IF NOT EXISTS documentos_area_tipo_ix ON doc.documentos (area, tipo, estado);
       CREATE UNIQUE INDEX IF NOT EXISTS documentos_origen_uq ON doc.documentos (modulo, id_origen) WHERE id_origen IS NOT NULL;
@@ -125,7 +130,19 @@ function asegurarCodificacion() {
         fecha TIMESTAMPTZ
       );
       CREATE INDEX IF NOT EXISTS ruta_documento_ix ON doc.ruta (documento_id, ronda, orden);
-      ALTER TABLE doc.ruta ADD COLUMN IF NOT EXISTS cargo TEXT;`);
+      ALTER TABLE doc.ruta ADD COLUMN IF NOT EXISTS cargo TEXT;
+      -- EDITA: el autor abrió o terminó la edición antes de la primera revisión (queda en la trazabilidad)
+      DO $$ DECLARE c RECORD; BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'doc.ruta'::regclass AND contype = 'c'
+                       AND pg_get_constraintdef(oid) LIKE '%EDITA%') THEN
+          FOR c IN SELECT conname FROM pg_constraint WHERE conrelid = 'doc.ruta'::regclass AND contype = 'c'
+                   AND pg_get_constraintdef(oid) LIKE '%accion%' LOOP
+            EXECUTE format('ALTER TABLE doc.ruta DROP CONSTRAINT %I', c.conname);
+          END LOOP;
+          ALTER TABLE doc.ruta ADD CONSTRAINT ruta_accion_check
+            CHECK (accion IN ('CREA','REVISA','OBSERVA','APRUEBA','RECHAZA','ARCHIVA','ANULA','EDITA'));
+        END IF;
+      END $$;`);
     for (const [sigla, nombre, clase, anio, ruta, nivelEmite, opciones] of TIPOS_INICIALES) {
       await pool.query(`INSERT INTO doc.tipos (sigla, nombre, clase, lleva_anio, ruta_defecto, emite_nivel_min, opciones)
         VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (sigla) DO NOTHING`,

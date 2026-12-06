@@ -59,6 +59,37 @@ function puedeVer(quien, doc, ruta) {
   if (String(doc.creado_por).toLowerCase() === quien.usuario.toLowerCase()) return true;
   return (ruta || []).some(p => p.area === quien.sigla);
 }
+/* ─── Ventana de edición ──────────────────────────────────────────────
+   Mientras ninguna área de la ronda actual haya revisado, quien creó el
+   documento puede abrir la edición. Mientras edita (candado), nadie revisa,
+   observa ni aprueba; al terminar, la revisión sube y quien sigue debe ver
+   la versión nueva antes de actuar. El candado vence a los 30 min sin guardar. */
+const EDICION_MIN = 30;
+function candadoActivo(d) {
+  if (!d || !d.edicion_por || !d.edicion_latido) return false;
+  return Date.now() - new Date(d.edicion_latido).getTime() < EDICION_MIN * 60000;
+}
+function ventanaEdicion(d, ruta) {
+  if (!d || d.estado !== 'EN RUTA') return false;
+  const paso = pendiente(ruta || []);
+  if (!paso) return false;
+  return !(ruta || []).some(p => p.ronda === paso.ronda && p.planificado && p.fecha);
+}
+function esAutor(d, usuario) { return String(d.creado_por || '').toLowerCase() === String(usuario || '').toLowerCase(); }
+/* Resumen para las pantallas */
+function estadoEdicion(d, ruta, usuario) {
+  const activo = candadoActivo(d);
+  return {
+    revision: d.revision || 0,
+    ventana: ventanaEdicion(d, ruta),
+    puede_editar: ventanaEdicion(d, ruta) && esAutor(d, usuario),
+    en_edicion: activo,
+    edicion_por: activo ? d.edicion_por : null,
+    edicion_desde: activo ? d.edicion_desde : null,
+    mia: activo && esAutor(d, usuario) && String(d.edicion_por).toLowerCase() === String(usuario || '').toLowerCase(),
+  };
+}
+
 const salida = (d, ruta) => ({ ...d, tipo: String(d.tipo).trim(), ruta: ruta || undefined, pendiente: ruta ? pendiente(ruta) : undefined });
 
 /* Registra un paso hecho (acción con persona y fecha) */
@@ -400,7 +431,7 @@ router.get('/por-codigo/:codigo', manejar(async (req, res) => {
   if (!d) throw new Rechazo(404, 'No existe un documento con ese código');
   const ruta = await rutaDe(d.id);
   if (!puedeVer(quien, d, ruta)) throw new Rechazo(403, 'No tienes acceso a este documento');
-  res.json({ ok: true, data: salida(d, ruta) });
+  res.json({ ok: true, data: { ...salida(d, ruta), edicion: estadoEdicion(d, ruta, quien.usuario) } });
 }));
 
 /* Contenido de un documento que nace en otro módulo, para quien debe revisarlo o aprobarlo
@@ -450,7 +481,10 @@ router.get('/:codigo/contenido', manejar(async (req, res) => {
       tipo_nombre: (PLANTILLAS_DOCS[x.tipo_doc] || {}).nombre || x.tipo_doc,
     };
   }
-  res.json({ ok: true, data: { documento: salida(d, ruta), contenido } });
+  const edicion = estadoEdicion(d, ruta, quien.usuario);
+  // Mientras el autor actualiza el documento, quien sigue no ve el contenido (verá la versión nueva al terminar)
+  if (edicion.en_edicion && !edicion.mia) contenido = { clase: 'en_edicion', edicion_por: edicion.edicion_por, edicion_desde: edicion.edicion_desde };
+  res.json({ ok: true, data: { documento: { ...salida(d, ruta), edicion }, contenido } });
 }));
 
 /* ─── Crear borrador ───────────────────────────────────────────────── */
@@ -601,6 +635,11 @@ router.post('/:codigo/ruta', manejar(async (req, res) => {
       await anotar(cli, d, quien, 'ARCHIVA', { orden: 998, area: d.area, comentario });
       return d.id;
     }
+    if (d.estado === 'EN RUTA' && candadoActivo(d)) throw new Rechazo(409, `${d.edicion_por} está actualizando el documento. Cuando termine podrás verlo y marcarlo.`);
+    const revVista = (req.body || {}).revision;
+    const sinDato = revVista === undefined || revVista === null || revVista === '';
+    if (d.estado === 'EN RUTA' && ['REVISA', 'APRUEBA', 'OBSERVA', 'RECHAZA'].includes(accion) && (sinDato ? Number(d.revision || 0) > 0 : Number(revVista) !== Number(d.revision || 0)))
+      throw Object.assign(new Rechazo(409, 'El documento fue actualizado por su autor. Vuelve a abrirlo y revisa la versión nueva antes de marcarlo.'), { recargar: true });
     if (d.estado !== 'EN RUTA') throw new Rechazo(409, d.estado === 'OBSERVADO' ? 'El documento está observado: espera a que quien lo creó lo corrija y lo reenvíe' : `El documento está ${d.estado.toLowerCase()}`);
     const ruta = await rutaDe(d.id, cli);
     const paso = pendiente(ruta);
@@ -655,6 +694,38 @@ function avisarTrasPaso(d, ruta, accion, quien, comentario) {
   const que = accion === 'OBSERVA' ? 'tiene observaciones' : accion === 'RECHAZA' ? 'fue rechazado' : ['REVISA', 'APRUEBA'].includes(accion) ? `quedó ${String(d.estado).toLowerCase()}` : null;
   if (que && d.creado_por) N.aUsuarios([d.creado_por], { titulo: `${d.codigo} ${que}`, texto: `${quien.nombre} (${quien.sigla || ''})${comentario ? ': ' + String(comentario).slice(0, 300) : ''}`, modulo: 'DOCUMENTOS', tipo: accion, referencia: d.codigo });
 }
+
+/* Abrir o terminar la edición en ruta (solo el autor, solo antes de la primera revisión) */
+router.post('/:codigo/edicion', manejar(async (req, res) => {
+  const quien = await C.quienEs(req.user);
+  const abrir = !!(req.body || {}).abrir;
+  const out = await enTransaccion(async cli => {
+    const base = await docPorCodigo(req.params.codigo, cli);
+    if (!base || !base.codigo) throw new Rechazo(404, 'Documento no encontrado');
+    const d = await docPorId(base.id, cli, true);
+    if (!esAutor(d, quien.usuario)) throw new Rechazo(403, 'Solo quien creó el documento puede editarlo en ruta');
+    const ruta = await rutaDe(d.id, cli);
+    const paso = pendiente(ruta);
+    if (abrir) {
+      if (!ventanaEdicion(d, ruta)) throw new Rechazo(409, 'Ya no se puede editar: un área ya lo revisó. Si hay que cambiarlo, pide que lo observen o anúlalo y emite uno nuevo.');
+      if (!candadoActivo(d) || String(d.edicion_por).toLowerCase() !== quien.usuario.toLowerCase()) {
+        await cli.query('UPDATE doc.documentos SET edicion_por = $2, edicion_desde = now(), edicion_latido = now(), revision = revision + 1, actualizado_en = now() WHERE id = $1', [d.id, quien.usuario]);
+        await anotar(cli, d, quien, 'EDITA', { ronda: paso ? paso.ronda : 1, orden: paso ? paso.orden : 0, area: d.area, comentario: 'Abrió la edición antes de la revisión' });
+      }
+    } else if (d.edicion_por) {
+      await cli.query('UPDATE doc.documentos SET edicion_por = NULL, edicion_desde = NULL, edicion_latido = NULL, revision = revision + 1, actualizado_en = now() WHERE id = $1', [d.id]);
+      await anotar(cli, d, quien, 'EDITA', { ronda: paso ? paso.ronda : 1, orden: paso ? paso.orden : 0, area: d.area, comentario: limpio((req.body || {}).comentario) || 'Terminó la edición: versión actualizada' });
+    }
+    return d.id;
+  });
+  const d = await docPorId(out);
+  const ruta = await rutaDe(d.id);
+  if (!abrir && d.estado === 'EN RUTA') {
+    const sig = pendiente(ruta);
+    if (sig) N.pasoDocumento(d, sig); // quien sigue: ya puede ver la versión actualizada
+  }
+  res.json({ ok: true, data: { ...salida(d, ruta), edicion: estadoEdicion(d, ruta, quien.usuario) } });
+}));
 
 /* Quien creó un documento observado lo corrige y lo reenvía (conserva su código) */
 router.post('/:codigo/reenviar', manejar(async (req, res) => {
@@ -787,4 +858,4 @@ router.get('/membrete/:codigo', manejar(async (req, res) => {
 
 module.exports = router;
 // Para que los módulos (ORH, ODN, OTI…) emitan sus documentos dentro de su propia transacción
-module.exports.servicio = { crearBorrador, emitir, docPorCodigo, docPorId, rutaDe, anotar, anularPorReemplazo, Rechazo };
+module.exports.servicio = { crearBorrador, emitir, docPorCodigo, docPorId, rutaDe, anotar, anularPorReemplazo, Rechazo, candadoActivo, ventanaEdicion, estadoEdicion };

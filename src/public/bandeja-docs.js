@@ -180,12 +180,16 @@
       '<div class="qbb-prog-barra" aria-hidden="true">' + ruta.map(function (r, i) { return '<i class="' + (r.fecha ? 'hecho' : i === actual ? 'actual' : '') + '"></i>'; }).join('') + '</div>' +
       '<span>Paso ' + (actual >= 0 ? actual + 1 : hechos) + ' de ' + ruta.length + (sigue ? ' · luego ' + esc(sigue.area) : actual === ruta.length - 1 ? ' · último paso' : '') + '</span></div>';
   }
+  /* Candado del autor: mientras actualiza el documento (30 min desde su último guardado) nadie lo marca */
+  function enEdicion(d) { return !!(d && d.estado === 'EN RUTA' && d.edicion_por && d.edicion_latido && (Date.now() - new Date(d.edicion_latido).getTime() < 30 * 60000)); }
   function tarjeta(d, observado) {
     var p = d.pendiente || {};
+    var editando = !observado && enEdicion(d);
+    var actualizado = !observado && !editando && (d.revision || 0) > 0;
     var esRev = p.accion === 'REVISA';
     var tipoNom = NOMBRE_TIPO[d.tipo] || d.tipo || '';
     var espera = haceCuanto(d.emitido_en);
-    return '<article class="qbb-doc' + (observado ? ' obs' : esRev ? ' rev' : ' apr') + '" data-cod="' + esc(d.codigo) + '">' +
+    return '<article class="qbb-doc' + (observado ? ' obs' : esRev ? ' rev' : ' apr') + '" data-cod="' + esc(d.codigo) + '" data-rev="' + (d.revision || 0) + '"' + (actualizado ? ' data-exige-ver="1"' : '') + '>' +
       '<div class="qbb-ico">' + svg(iconoTipo(d.tipo), 22) + '</div>' +
       '<div class="qbb-cuerpo">' +
         '<div class="qbb-fila"><span class="qbb-cod">' + esc(d.codigo) + '</span>' +
@@ -199,9 +203,11 @@
           (d.emitido_en ? '<span title="Emitido el ' + esc(fecha(d.emitido_en)) + '">' + svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', 14) + esc(fecha(d.emitido_en)) + (espera && !observado ? ' · en espera ' + esc(espera) : '') + '</span>' : '') +
         '</div>' +
         (observado ? '<p class="qbb-sub" style="margin:0">Corrígelo desde el módulo donde lo creaste y vuelve a enviarlo; conserva su código.</p>' : progreso(d)) +
+        (editando ? '<p class="qbb-sub" style="margin:0;color:#92400e"><b>' + esc(d.edicion_por) + '</b> está actualizando el documento. Cuando termine recibirás un aviso y podrás verlo y marcarlo.</p>' : '') +
+        (actualizado ? '<p class="qbb-sub" style="margin:0;color:#075985">El autor actualizó el documento: ábrelo con «Ver contenido» para revisar la versión nueva antes de marcarlo.</p>' : '') +
         (observado ? '' : '<div class="qbb-motivo" hidden></div><div class="qbb-msg"></div>') +
       '</div>' +
-      (observado ? '' : '<div class="qbb-acc">' +
+      (observado ? '' : editando ? '<div class="qbb-acc"><button type="button" class="qbb-b" data-recargar="1">Volver a comprobar</button></div>' : '<div class="qbb-acc">' +
         '<button type="button" class="qbb-b" data-ver="1">' + svg('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>', 16) + 'Ver contenido</button>' +
         '<button type="button" class="qbb-b" data-pedir="OBSERVA">Observar</button>' +
         (esRev ? '' : '<button type="button" class="qbb-b mal" data-pedir="RECHAZA">Rechazar</button>') +
@@ -500,6 +506,13 @@
     velo.querySelector('.qbb-x').focus();
     pedir(op, '/' + encodeURIComponent(cod) + '/contenido').then(function (j) {
       var info = j.data || {}, c = info.contenido || {};
+      var docI = info.documento || {};
+      if (c.clase === 'en_edicion') {
+        cuerpo.innerHTML = '<div class="qbb-m-doc"><p class="qbb-sub"><b>' + esc(c.edicion_por || 'El autor') + '</b> está actualizando el documento. Cuando termine recibirás un aviso y podrás ver la versión nueva y marcarla.</p></div>';
+        if (bOk) bOk.disabled = true; if (bObs) bObs.disabled = true;
+        return;
+      }
+      card.dataset.vista = String(docI.revision || 0); // ya vio esta versión
       var extra = [];
       if (c.tipo_nombre) extra.push('<span class="qbb-chip">' + esc(c.tipo_nombre) + ' · v' + esc(c.version || 1) + '</span>');
       if (c.clasificacion) extra.push('<span class="qbb-chip ' + (CLASIF[c.clasificacion] || '') + '">' + esc(c.clasificacion) + '</span>');
@@ -546,12 +559,20 @@
       var ocupado = function (si) { card.querySelectorAll('button').forEach(function (b) { b.disabled = si; }); };
       var actuar = function (accion, comentario) {
         ocupado(true); msg.innerHTML = '';
-        pedir(op, '/' + encodeURIComponent(cod) + '/ruta', { accion: accion, comentario: comentario || undefined }).then(function (j) {
+        // Revisión que la persona vio al abrir el contenido (si el autor lo cambió después, el servidor pide verlo de nuevo)
+        if (card.dataset.exigeVer && card.dataset.vista == null) {
+          msg.innerHTML = '<p class="qbb-err">El autor actualizó el documento. Ábrelo con «Ver contenido» y revisa la versión nueva antes de marcarlo.</p>';
+          ocupado(false); return;
+        }
+        pedir(op, '/' + encodeURIComponent(cod) + '/ruta', { accion: accion, comentario: comentario || undefined, revision: card.dataset.vista != null ? Number(card.dataset.vista) : Number(card.dataset.rev || 0) }).then(function (j) {
           var d = j.data || {};
           msg.innerHTML = '<p class="qbb-okm">' + esc(HECHO[accion] || accion) + ' · ' + esc(cod) + ' quedó ' + esc(String(d.estado || '').toLowerCase()) + '.</p>';
           card.querySelectorAll('.qbb-acc, .qbb-motivo').forEach(function (x) { x.hidden = true; });
           setTimeout(function () { render(el, op); }, 1800);
-        }).catch(function (e) { msg.innerHTML = '<p class="qbb-err">' + esc(e.message) + '</p>'; ocupado(false); });
+        }).catch(function (e) {
+          msg.innerHTML = '<p class="qbb-err">' + esc(e.message) + '</p>'; ocupado(false);
+          if (/actualiz/i.test(e.message || '')) setTimeout(function () { render(el, op); }, 2500); // versión nueva: recargar la bandeja
+        });
       };
       card.querySelectorAll('[data-accion]').forEach(function (b) { b.addEventListener('click', function () { actuar(b.dataset.accion); }); });
       card.querySelectorAll('[data-pedir]').forEach(function (b) {

@@ -2389,7 +2389,8 @@ async function leerDocumento(id, cli = pool) {
            p.company_logo AS project_logo, p.description AS project_description,
            p.website_url AS project_url, p.project_type, p.status AS project_status,
            e.nombre AS elaborado_nombre, ap.nombre AS aprobado_nombre,
-           d.estado AS doc_estado, d.codigo AS doc_codigo, d.motivo_anulacion, d.reemplazado_por
+           d.estado AS doc_estado, d.codigo AS doc_codigo, d.motivo_anulacion, d.reemplazado_por,
+           d.creado_por AS doc_creado_por, d.edicion_por, d.edicion_desde, d.edicion_latido, COALESCE(d.revision, 0) AS revision
     FROM ti.informes_estado i
     LEFT JOIN ti.projects p ON p.id = i.project_id
     LEFT JOIN public.usuarios e ON e.id = i.elaborado_por
@@ -2399,17 +2400,24 @@ async function leerDocumento(id, cli = pool) {
   return rows[0] || null;
 }
 
-/* ¿Se puede editar el contenido? Borrador sin emitir, documento observado o documento antiguo sin registro central. */
-function editable(inf) {
+/* ¿Se puede editar el contenido? Borrador sin emitir, documento observado, documento antiguo sin registro
+   central, o documento en ruta cuyo autor abrió la edición antes de la primera revisión (candado suyo). */
+function enEdicionDe(inf, usuario) {
+  if (!inf || inf.doc_estado !== 'EN RUTA' || !inf.edicion_por) return false;
+  const activo = require('./documentos').servicio.candadoActivo(inf);
+  return activo && String(inf.edicion_por).toLowerCase() === String(usuario || '').toLowerCase();
+}
+function editable(inf, usuario) {
   if (!inf) return false;
   if (!inf.doc_id) return true;
-  return ESTADOS_EDITABLES_CENTRAL.includes(inf.doc_estado);
+  if (ESTADOS_EDITABLES_CENTRAL.includes(inf.doc_estado)) return true;
+  return enEdicionDe(inf, usuario);
 }
 async function exigirEditable(req, res) {
   await ensureInformes();
   const inf = await leerDocumento(req.params.id);
   if (!inf) { res.status(404).json({ error: 'Documento no encontrado' }); return null; }
-  if (!editable(inf)) { res.status(409).json({ error: 'El documento ya fue emitido y está en su ruta o aprobado: no se edita. Si cambia, anúlalo y emite uno nuevo.' }); return null; }
+  if (!editable(inf, req.user.username)) { res.status(409).json({ error: 'El documento ya fue emitido y está en su ruta o aprobado: no se edita. Si cambia, anúlalo y emite uno nuevo.' }); return null; }
   return inf;
 }
 
@@ -2509,6 +2517,7 @@ router.get('/informes-estado', async (req, res) => {
              p.company_logo AS project_logo,
              e.nombre AS elaborado_nombre, ap.nombre AS aprobado_nombre,
              d.estado AS doc_estado,
+             (d.edicion_por IS NOT NULL AND d.edicion_latido > now() - interval '30 minutes') AS en_edicion,
              (SELECT json_build_object('area', r.area, 'accion', r.accion) FROM doc.ruta r
                WHERE r.documento_id = d.id AND r.planificado AND r.fecha IS NULL ORDER BY r.ronda DESC, r.orden LIMIT 1) AS pendiente
       FROM ti.informes_estado i
@@ -2535,7 +2544,15 @@ router.get('/informes-estado/:id', async (req, res) => {
       ({ rows: ruta } = await pool.query('SELECT * FROM doc.ruta WHERE documento_id = $1 ORDER BY ronda, orden, id', [inf.doc_id]));
     }
     const { area } = await areaEmisora(req);
-    res.json({ ...inf, ruta, editable: editable(inf), puede_emitir: !!area, usuario_actual: req.user.username });
+    let edicion = null;
+    if (inf.doc_id) {
+      const S = require('./documentos').servicio;
+      edicion = S.estadoEdicion({ ...inf, estado: inf.doc_estado, creado_por: inf.doc_creado_por }, ruta, req.user.username);
+    }
+    // Mientras el autor edita, los demás no ven el contenido (verán la versión nueva al terminar)
+    const oculto = !!(edicion && edicion.en_edicion && !edicion.mia);
+    const salidaInf = oculto ? { ...inf, datos: {}, oculto_por_edicion: true } : inf;
+    res.json({ ...salidaInf, ruta, edicion, editable: editable(inf, req.user.username), puede_emitir: !!area, usuario_actual: req.user.username });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -2622,6 +2639,8 @@ router.put('/informes-estado/:id', async (req, res) => {
         destino, tiene('elevar_adg') ? !!b.elevar_adg : o.elevar_adg,
         tiene('referencia') ? textoLimpio(b.referencia, 40) : o.referencia, clasificacion]);
     if (!updated.length) return res.status(404).json({ error: 'Documento no encontrado' });
+    // Guardar mientras edita en ruta mantiene vivo su candado
+    if (o.doc_id && enEdicionDe(o, req.user.username)) await pool.query('UPDATE doc.documentos SET edicion_latido = now() WHERE id = $1', [o.doc_id]);
     res.json(await leerDocumento(req.params.id));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
