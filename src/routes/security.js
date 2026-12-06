@@ -1134,6 +1134,8 @@ const VERBO_ACCION = {
   access_denied: 'Acceso denegado', DOC_DESCARGAR: 'Descargó documento', DOC_IMPRIMIR: 'Imprimió documento',
   account_suspended: 'Cuenta suspendida', account_unsuspended: 'Cuenta reactivada', session_revoked: 'Sesión cerrada por admin',
   account_locked: 'Cuenta bloqueada', permission_change: 'Cambió permisos', handoff_used: 'Entró a un módulo (traspaso)',
+  alerta_reconocida: 'Reconoció una alerta perimetral', alerta_reabierta: 'Reabrió una alerta perimetral', account_unlocked: 'Cuenta desbloqueada',
+  ip_blocked_attempt: 'Intento desde IP bloqueada', '2fa_failed': 'Código 2FA incorrecto',
 };
 function describirEvento(r) {
   const seg = String(r.path || '').replace(/^\/api\//, '').split('/').filter(Boolean);
@@ -1217,6 +1219,100 @@ router.get('/actividad-dia', requirePrivileged, async (req, res) => {
       ubicaciones: ubic.rows, intentos: intentos.rows, sesiones: sesiones.rows, documentos: docs.rows, eventos: ev,
     });
     logSecurityEvent({ userId: req.user.id, path: `/api/security/actividad-dia/${uid}/${fecha}`, actionType: 'view', ip: sec.clientIp(req), statusCode: 200 }).catch(() => {});
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ─── Expediente del usuario: historial general ───────────────────────
+   Todo lo de una cuenta en un periodo (por defecto 90 días): perfil y
+   estado, inicios y ubicaciones (DST marca cuáles quedaron fuera del
+   perímetro), alertas reconocidas, actividad por día, módulos, IPs,
+   eventos de seguridad, sesiones y documentos firmados. Solo DST/ADG;
+   la consulta queda auditada (ISO 27001 A.5.25, A.8.15, A.8.16). */
+router.get('/expediente/:id', requirePrivileged, async (req, res) => {
+  try {
+    await asegurarReconocidas().catch(() => {});
+    const uid = parseInt(req.params.id, 10);
+    if (!uid) return res.status(400).json({ error: 'Usuario no válido' });
+    const dias = Math.min(Math.max(parseInt(req.query.dias, 10) || 90, 1), 730);
+    const { rows: [u] } = await pool.query(`
+      SELECT u.id, u.username, u.nombre, u.apellidos, u.correo, u.estado, u.totp_enabled, u.totp_enabled_at,
+             u.intentos_fallidos, u.bloqueada_hasta, u.suspendida_motivo, u.suspendida_en,
+             r.nombre AS rol, r.nivel_acceso, c.nombre AS area, cg.nombre AS cargo,
+             (SELECT array_agg(modulo) FROM security.usuario_modulos m WHERE m.usuario_id = u.id) AS modulos_otorgados
+      FROM usuarios u
+      LEFT JOIN roles r ON r.id = u.rol_id
+      LEFT JOIN rrhh.empleados e ON lower(e.usuario) = lower(u.username)
+      LEFT JOIN rrhh.catalogos c ON c.id = e.area_trabajo_id
+      LEFT JOIN rrhh.catalogos cg ON cg.id = e.cargo_id
+      WHERE u.id = $1`, [uid]);
+    if (!u) return res.status(404).json({ error: 'Usuario no encontrado' });
+    const desde = `now() - ($2 || ' days')::interval`;
+    const vacio = { rows: [] };
+    const [ubic, porDia, modulos, ips, seguridad, intentos, sesiones, docs] = await Promise.all([
+      pool.query(`SELECT l.id, l.latitude, l.longitude, l.accuracy, l.address, l.ip_address, l.user_agent, l.created_at,
+          CASE WHEN ar.location_id IS NOT NULL THEN json_build_object('clasificacion', ar.clasificacion, 'motivo', ar.motivo, 'reconocido_en', ar.reconocido_en,
+            'reconocido_por', trim(coalesce(ur.nombre,'') || ' ' || coalesce(ur.apellidos,''))) END AS reconocida
+        FROM security.login_locations l
+        LEFT JOIN security.alertas_reconocidas ar ON ar.location_id = l.id
+        LEFT JOIN usuarios ur ON ur.id = ar.reconocido_por
+        WHERE l.usuario_id = $1 AND l.created_at > ${desde} ORDER BY l.created_at DESC LIMIT 1000`, [uid, dias]).catch(() => vacio),
+      pool.query(`SELECT to_char((created_at AT TIME ZONE 'America/Lima')::date, 'YYYY-MM-DD') AS dia, count(*)::int AS total,
+          count(*) FILTER (WHERE method <> 'GET')::int AS cambios, count(*) FILTER (WHERE action_type = 'access_denied')::int AS denegados,
+          count(*) FILTER (WHERE action_type IN ('DOC_DESCARGAR','DOC_IMPRIMIR'))::int AS descargas,
+          count(*) FILTER (WHERE action_type = 'login')::int AS logins, min(created_at) AS primera, max(created_at) AS ultima
+        FROM audit.logs WHERE user_id = $1 AND created_at > ${desde} GROUP BY 1 ORDER BY 1 DESC`, [uid, dias]).catch(() => vacio),
+      pool.query(`SELECT split_part(regexp_replace(path, '^/api/', ''), '/', 1) AS raiz, count(*)::int AS total,
+          count(*) FILTER (WHERE method <> 'GET')::int AS cambios, max(created_at) AS ultima
+        FROM audit.logs WHERE user_id = $1 AND created_at > ${desde} GROUP BY 1 ORDER BY 2 DESC`, [uid, dias]).catch(() => vacio),
+      pool.query(`SELECT ip, count(*)::int AS veces, min(created_at) AS primera, max(created_at) AS ultima,
+          (SELECT category FROM security.ip_status s WHERE s.ip = a.ip) AS categoria
+        FROM audit.logs a WHERE user_id = $1 AND ip IS NOT NULL AND created_at > ${desde} GROUP BY ip ORDER BY 4 DESC LIMIT 50`, [uid, dias]).catch(() => vacio),
+      pool.query(`SELECT action_type, path, ip, status_code, created_at FROM audit.logs
+        WHERE user_id = $1 AND created_at > ${desde} AND action_type NOT IN ('view','create','update','delete')
+        ORDER BY created_at DESC LIMIT 300`, [uid, dias]).catch(() => vacio),
+      pool.query(`SELECT ip, success, user_agent, created_at FROM security.login_attempts
+        WHERE lower(username) = lower($1) AND created_at > now() - ($2 || ' days')::interval ORDER BY created_at DESC LIMIT 300`, [u.username, dias]).catch(() => vacio),
+      pool.query(`SELECT ip_address, user_agent, location_address, created_at, expires_at, (expires_at > now()) AS activa
+        FROM sesiones WHERE usuario_id = $1 AND created_at > ${desde} ORDER BY created_at DESC LIMIT 200`, [uid, dias]).catch(() => vacio),
+      pool.query(`SELECT x.accion, x.area, x.comentario, x.fecha, d.codigo, d.titulo
+        FROM doc.ruta x JOIN doc.documentos d ON d.id = x.documento_id
+        WHERE lower(x.usuario) = lower($1) AND x.fecha IS NOT NULL AND x.fecha > now() - ($2 || ' days')::interval
+        ORDER BY x.fecha DESC LIMIT 300`, [u.username, dias]).catch(() => vacio),
+    ]);
+    // Perímetro vigente: el servidor marca qué inicios quedaron fuera, igual que la pantalla de alertas
+    const { rows: [geo] } = await pool.query('SELECT name, points FROM security.geofence_perimeter ORDER BY id DESC LIMIT 1').catch(() => ({ rows: [] }));
+    const puntos = geo && Array.isArray(geo.points) ? geo.points.map(p => Array.isArray(p) ? p : [p.lat, p.lng]) : null;
+    const dentro = (lat, lng) => {
+      if (!puntos || puntos.length < 3) return true;
+      let inside = false;
+      for (let i = 0, j = puntos.length - 1; i < puntos.length; j = i++) {
+        const [la1, ln1] = puntos[i], [la2, ln2] = puntos[j];
+        if (((ln1 > lng) !== (ln2 > lng)) && (lat < (la2 - la1) * (lng - ln1) / (ln2 - ln1) + la1)) inside = !inside;
+      }
+      return inside;
+    };
+    const ubicaciones = ubic.rows.map(l => ({ ...l, fuera: l.latitude != null && !dentro(Number(l.latitude), Number(l.longitude)) }));
+    const alertas = ubicaciones.filter(l => l.fuera);
+    const { rows: [act] } = await pool.query('SELECT count(*)::int AS n FROM sesiones WHERE usuario_id = $1 AND expires_at > now()', [uid]).catch(() => ({ rows: [{ n: 0 }] }));
+    res.json({
+      ok: true, dias, perimetro: puntos && puntos.length >= 3 ? (geo.name || 'Perímetro corporativo') : null,
+      usuario: { ...u, nombre_completo: [u.nombre, u.apellidos].filter(Boolean).join(' '), sesiones_activas: act ? act.n : 0 },
+      resumen: {
+        dias_activo: porDia.rows.length,
+        acciones: porDia.rows.reduce((a, d) => a + d.total, 0),
+        cambios: porDia.rows.reduce((a, d) => a + d.cambios, 0),
+        denegados: porDia.rows.reduce((a, d) => a + d.denegados, 0),
+        descargas: porDia.rows.reduce((a, d) => a + d.descargas, 0),
+        alertas: alertas.length, alertas_sin_revisar: alertas.filter(a => !a.reconocida).length,
+        intentos_fallidos: intentos.rows.filter(i => !i.success).length, ips: ips.rows.length, firmas: docs.rows.length,
+        ultima_actividad: porDia.rows[0]?.ultima || null,
+      },
+      por_dia: porDia.rows,
+      modulos: modulos.rows.map(m => ({ ...m, modulo: MODULO_RUTA[m.raiz] || (m.raiz || '—').toUpperCase() })),
+      ips: ips.rows, seguridad: seguridad.rows.map(r => ({ ...r, etiqueta: VERBO_ACCION[r.action_type] || r.action_type })),
+      intentos: intentos.rows, sesiones: sesiones.rows, documentos: docs.rows, ubicaciones, alertas,
+    });
+    logSecurityEvent({ userId: req.user.id, path: `/api/security/expediente/${uid}`, actionType: 'view', ip: sec.clientIp(req), statusCode: 200 }).catch(() => {});
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
