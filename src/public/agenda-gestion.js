@@ -68,6 +68,7 @@
     '.qag-pend-item{min-width:0;overflow-wrap:anywhere}.qag-pend-item small{display:block;color:#526077;font-size:12px}.qag-pend-actions{display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0}',
     '.qag-pend .qag-b{white-space:nowrap;padding:6px 10px;font-size:12px}.qag-pend .qag-b.ok{background:#047857;border-color:#047857}.qag-pend button:focus-visible,.qag-pend summary:focus-visible{outline:2px solid #4f46e5;outline-offset:2px}',
     '.qag-pend summary{padding:8px 0 2px;cursor:pointer;color:#4338ca;font-weight:600;font-size:12px}.qag-pend>.qag-aviso{margin:12px 18px}',
+    '.qag-pend-vacio{margin:0;padding:14px 18px;color:#526077;font-size:13px}',
     '@media (max-width:620px){.qag-pend li{align-items:flex-start;flex-direction:column}.qag-pend section,.qag-pend h3{padding-inline:12px}}',
     '@media (max-width:620px){.qag-f .g3{grid-template-columns:1fr}.qag-t .oc{display:none}}',
   ].join('');
@@ -282,18 +283,24 @@
   }
 
   var confirmando = new Set();
+  var consultasPendientes = new WeakMap();
 
   /* Panel «Pendientes de mi agenda» */
   function pendientes(cont, opc) {
     if (!cont) return Promise.resolve();
     css();
+    var consulta = {};
+    consultasPendientes.set(cont, consulta);
     return pedir('GET', '/agenda/pendientes').then(function (j) {
+      if (consultasPendientes.get(cont) !== consulta) return;
       var abiertos = Array.from(cont.querySelectorAll('details[open]'), function (d) { return d.dataset.qagGrupo; });
+      var posicion = cont.scrollTop;
       var grupos = grupoPendientes('Reprogramaciones por responder', 'votar', j.votar, abiertos.includes('votar'))
         + grupoPendientes('Asistencia por confirmar', 'confirmar', j.confirmar, abiertos.includes('confirmar'))
         + grupoPendientes('Actividades por cerrar', 'cerrar', j.cerrar, abiertos.includes('cerrar'));
-      cont.hidden = !grupos;
-      cont.innerHTML = grupos ? '<div class="qag-pend"><h3>Pendientes de mi agenda</h3>' + grupos + '</div>' : '';
+      cont.hidden = false;
+      cont.innerHTML = '<div class="qag-pend"><h3>Pendientes de mi agenda</h3>' + (grupos || '<p class="qag-pend-vacio" role="status">Estás al día. No tienes pendientes.</p>') + '</div>';
+      cont.scrollTop = posicion;
       function actualizar() {
         if (opc && typeof opc.onCambio === 'function') opc.onCambio();
         else pendientes(cont, opc);
@@ -306,24 +313,33 @@
         var botones = b.closest('.qag-pend-actions').querySelectorAll('button');
         confirmando.add(id);
         botones.forEach(function (boton) { boton.disabled = true; });
+        b.textContent = 'Confirmando…';
         pedir('POST', '/meetings/' + encodeURIComponent(id) + '/rsvp', { respuesta: 'confirmado' })
           .then(function () {
-            b.closest('li').remove();
+            b.textContent = 'Confirmado';
             aviso('Asistencia confirmada');
             cambio({ onCambio: actualizar });
           }).catch(function (error) {
+            b.textContent = 'Confirmar';
+            botones.forEach(function (boton) { boton.disabled = false; });
             aviso(error.message);
             if (error.status === 403 || error.status === 404 || error.status === 409) pendientes(cont, opc);
           }).finally(function () {
             confirmando.delete(id);
-            botones.forEach(function (boton) { boton.disabled = false; });
           });
       };
       return j;
     }).catch(function () {
+      if (consultasPendientes.get(cont) !== consulta) return;
       cont.hidden = false;
-      cont.innerHTML = '<div class="qag-pend"><div class="qag-aviso no" role="alert">No se pudieron cargar los pendientes. <button type="button" class="qag-b">Reintentar</button></div></div>';
-      cont.querySelector('button').onclick = function () { pendientes(cont, opc); };
+      if (!cont.querySelector('.qag-pend')) cont.innerHTML = '<div class="qag-pend"><h3>Pendientes de mi agenda</h3></div>';
+      if (cont.querySelector('.qag-reintentar')) return;
+      var mensaje = document.createElement('div');
+      mensaje.className = 'qag-aviso no qag-reintentar';
+      mensaje.setAttribute('role', 'alert');
+      mensaje.innerHTML = 'No se pudieron actualizar los pendientes. <button type="button" class="qag-b">Reintentar</button>';
+      cont.querySelector('.qag-pend').append(mensaje);
+      mensaje.querySelector('button').onclick = function () { pendientes(cont, opc); };
     });
   }
 

@@ -52,7 +52,7 @@
     if (window.qbAgenda) return Promise.resolve(window.qbAgenda);
     if (cargandoGestion) return cargandoGestion;
     cargandoGestion = new Promise((ok, mal) => {
-      const sc = document.createElement('script'); sc.src = API + '/api/public/agenda-gestion.js?v=3'; sc.setAttribute('data-token', claves.join(','));
+      const sc = document.createElement('script'); sc.src = API + '/api/public/agenda-gestion.js?v=4'; sc.setAttribute('data-token', claves.join(','));
       sc.onload = () => window.qbAgenda ? ok(window.qbAgenda) : mal(new Error('sin componente'));
       sc.onerror = () => { sc.remove(); mal(new Error('No se pudo cargar')); };
       document.head.appendChild(sc);
@@ -659,7 +659,7 @@
     });
   }
 
-  function organizarAgenda(lista, recargar) {
+  function organizarAgenda(lista, recargar, previo) {
     if (!lista?.isConnected) return;
     montarCss();
     if (!lista.closest('.qc-agenda-adaptada')) {
@@ -670,6 +670,10 @@
         <section class="qc-agenda-fechas" aria-label="Actividades por fecha" tabindex="0"><div class="qc-agenda-cab">${ic('cal', 18)}<h3>Actividades por fecha</h3></div></section>
       </div>`;
       lista.before(layout);
+      if (previo?.panel) {
+        layout.querySelector('.qc-agenda-pend').replaceWith(previo.panel);
+        previo.panel.scrollTop = previo.posicion;
+      }
       layout.querySelector('.qc-agenda-fechas').append(lista);
       lista.classList.add('qc-agenda-lista-local');
     }

@@ -36,7 +36,7 @@
     if (!promCalendario) promCalendario = new Promise(function (resolve, reject) {
       var areas = { dst_token: 'DST', rrhh_token: 'RRHH', qs_token: 'SOPORTE', qc_token: 'COMERCIAL', qopp_token: 'OPP', qodacl_token: 'ODACL', ocm_token: 'OCM' };
       var sc = document.createElement('script');
-      sc.src = API + '/api/public/calendario.js?v=1';
+      sc.src = API + '/api/public/calendario.js?v=2';
       sc.dataset.token = CLAVES.join(',');
       sc.dataset.area = (yo && yo.dataset.area) || areas[CLAVES[0]] || window.QB_PANEL || 'ADG';
       sc.onload = function () {
@@ -71,7 +71,7 @@
     }).catch(function () { /* sin sesión o sin red: se reintenta luego */ });
   }
   /* Agenda: las alertas de actividades abren su gestión (confirmar, votar una reprogramación, cerrar) */
-  var AGENDA = API + '/api/public/agenda-gestion.js?v=3';
+  var AGENDA = API + '/api/public/agenda-gestion.js?v=4';
   function abrirAgenda(ref) {
     if (!ref) return;
     var ir = function () { if (window.qbAgenda) window.qbAgenda.abrir(ref, { onCambio: cargar }); };
