@@ -29,11 +29,15 @@
     '@keyframes qbnIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion: reduce){.qbn-pop{animation:none}}',
     '@media (prefers-color-scheme: dark){.qbn-pan{background:#161b2e;color:#e8ebf5;border-color:#2a3150}.qbn-cab{border-color:#2a3150}.qbn-it{border-color:#20263d}.qbn-it:hover{background:#1c2238}.qbn-it.nueva{background:#262352}.qbn-it span{color:#9aa3bf}}',
     '.qbn-ses-btn{right:calc(126px + env(safe-area-inset-right,0px));background:#176077}.qbn-ses-btn:hover,.qbn-ses-btn[aria-expanded="true"]{background:#114958}',
-    '.qbn-ses-lista{display:grid;gap:8px;padding:10px 14px;overflow:auto}.qbn-ses-fila{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;border:1px solid #dbe5ef;border-radius:10px}.qbn-ses-fila small{display:block;overflow-wrap:anywhere}.qbn-ses-fila b{display:block}',
-    '.qbn-ses-etiqueta{background:#def7ec;color:#075a42;padding:3px 8px;border-radius:12px;font-weight:700;font-size:11px;white-space:nowrap}.qbn-ses-pie{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid #dbe5ef}.qbn-ses-pie span{font-size:12px}',
-    '.qbn-ses-accion{border:1px solid #e6a8b4;border-radius:7px;padding:5px 8px;background:#fff0f3;color:#97233c;font-weight:600;font-size:12px;cursor:pointer}.qbn-ses-accion:disabled{opacity:.6;cursor:default}.qbn-ses-accion:focus-visible,.qbn-ses .qbn-cab button:focus-visible{outline:2px solid #4f46e5;outline-offset:2px}',
-    '.qbn-pan.qbn-ses{background:#f5f8fc;color:#172c49;border-color:#d8e4f2;box-shadow:0 12px 30px rgba(19,44,77,.19)}.qbn-ses .qbn-cab{background:#fff;border-color:#d8e4f2;border-radius:14px 14px 0 0}.qbn-ses .qbn-cab button{color:#235597}.qbn-ses-fila{background:#fff}.qbn-ses-fila small{color:#526984}',
-    '.qbn-ses-confirmacion{padding:10px 12px;margin:0 14px 10px;background:#fff;border:1px solid #e8bfca;border-radius:10px}.qbn-ses-confirmacion[hidden]{display:none}.qbn-ses-confirmacion p{margin:0 0 7px;font-size:12px;color:#526984}.qbn-ses-confirmacion div{display:flex;justify-content:flex-end;gap:6px}.qbn-ses-sec{border:1px solid #d8e4f2;border-radius:7px;padding:5px 8px;background:#f3f7fc;color:#29486e;font-weight:600;font-size:12px;cursor:pointer}',
+    '.qbn-pan.qbn-ses{width:min(410px,calc(100vw - 28px));background:#f5f8fc;color:#172c49;border-color:#d8e4f2;box-shadow:0 16px 40px rgba(19,44,77,.2)}',
+    '.qbn-ses .qbn-cab{align-items:flex-start;background:#fff;border-color:#d8e4f2;border-radius:14px 14px 0 0;padding:14px 16px}.qbn-ses-cab-titulo{display:flex;align-items:center;gap:9px}.qbn-ses .qbn-cab small{display:block;color:#526984;font-size:11px}.qbn-ses .qbn-cab button{color:#235597;width:30px;height:30px;border-radius:7px;background:#f0f5fb}',
+    '.qbn-ses-icono{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:9px;background:#e8f2ff;color:#225c9c}.qbn-ses-icono svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}',
+    '.qbn-ses-lista{display:grid;gap:8px;padding:12px 16px;overflow:auto}.qbn-ses-fila{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;padding:10px;border:1px solid #dbe5ef;border-radius:10px;background:#fff}.qbn-ses-fila small{display:block;color:#526984;overflow-wrap:anywhere}.qbn-ses-fila b{display:block;overflow-wrap:anywhere}',
+    '.qbn-ses-propia{border-color:#b9ded6;background:#f1faf8}.qbn-ses-propia .qbn-ses-icono{background:#def3ee;color:#12674f}.qbn-ses-etiqueta{background:#def7ec;color:#075a42;padding:3px 8px;border-radius:12px;font-weight:700;font-size:11px;white-space:nowrap}',
+    '.qbn-ses-pie{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid #dbe5ef;background:#fff;border-radius:0 0 14px 14px}.qbn-ses-pie span{font-size:12px;color:#526984}.qbn-ses-pie span:empty{margin-left:auto}',
+    '.qbn-ses-accion,.qbn-ses-sec{border:1px solid #e6a8b4;border-radius:7px;padding:6px 9px;background:#fff0f3;color:#97233c;font-weight:650;font-size:12px;cursor:pointer}.qbn-ses-accion:disabled{opacity:.6;cursor:default}.qbn-ses-accion:focus-visible,.qbn-ses-sec:focus-visible,.qbn-ses .qbn-cab button:focus-visible{outline:2px solid #2469d1;outline-offset:2px}',
+    '.qbn-ses-confirmacion{padding:11px 12px;margin:0 16px 12px;background:#fff7f8;border:1px solid #e8bfca;border-left:3px solid #ad2947;border-radius:9px}.qbn-ses-confirmacion[hidden]{display:none}.qbn-ses-confirmacion strong{display:block;font-size:13px}.qbn-ses-confirmacion p{margin:3px 0 10px;font-size:12px;color:#526984}.qbn-ses-confirmacion div{display:flex;justify-content:flex-end;gap:6px}.qbn-ses-sec{border-color:#d8e4f2;background:#fff;color:#29486e}.qbn-ses-confirmacion .qbn-ses-accion{background:#a92543;border-color:#a92543;color:#fff}',
+    '@media(max-width:370px){.qbn-ses-fila{grid-template-columns:auto minmax(0,1fr)}.qbn-ses-fila>.qbn-ses-accion,.qbn-ses-fila>.qbn-ses-etiqueta{grid-column:2;justify-self:start}}',
   ].join('');
   var btn, pan, datos = { sin_leer: 0, avisos: [] }, temporizador = null;
   var promCalendario;
@@ -69,12 +73,13 @@
     boton.setAttribute('aria-controls', 'qbn-mis-sesiones');
     boton.setAttribute('aria-expanded', 'false');
     boton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/></svg>';
+    const iconoEquipo = '<span class="qbn-ses-icono">' + boton.innerHTML + '</span>';
     const panel = document.createElement('section');
     panel.id = 'qbn-mis-sesiones';
     panel.className = 'qbn-pan qbn-ses';
     panel.hidden = true;
     panel.setAttribute('aria-labelledby', 'qbn-mis-sesiones-titulo');
-    panel.innerHTML = '<header class="qbn-cab"><b id="qbn-mis-sesiones-titulo">Mis sesiones web</b><button type="button" data-ses-salir aria-label="Cerrar panel">✕</button></header><div class="qbn-ses-lista"></div><section class="qbn-ses-confirmacion" aria-label="Confirmar cierre de sesión" hidden><p></p><div><button type="button" class="qbn-ses-sec" data-ses-cancelar>Cancelar</button><button type="button" class="qbn-ses-accion" data-ses-confirmar>Confirmar cierre</button></div></section><footer class="qbn-ses-pie"><span role="status"></span><button type="button" class="qbn-ses-accion" data-ses-todas hidden>Cerrar las demás</button></footer>';
+    panel.innerHTML = '<header class="qbn-cab"><div class="qbn-ses-cab-titulo">' + iconoEquipo + '<div><b id="qbn-mis-sesiones-titulo">Mis sesiones web</b><small>Accesos activos de tu cuenta</small></div></div><button type="button" data-ses-salir aria-label="Cerrar panel">✕</button></header><div class="qbn-ses-lista"></div><section class="qbn-ses-confirmacion" aria-labelledby="qbn-ses-conf-titulo" hidden><strong id="qbn-ses-conf-titulo"></strong><p>Tu sesión actual seguirá abierta.</p><div><button type="button" class="qbn-ses-sec" data-ses-cancelar>Cancelar</button><button type="button" class="qbn-ses-accion" data-ses-confirmar>Cerrar sesión</button></div></section><footer class="qbn-ses-pie"><span role="status"></span><button type="button" class="qbn-ses-accion" data-ses-todas hidden>Cerrar las demás</button></footer>';
     const lista = panel.querySelector('.qbn-ses-lista');
     const salir = panel.querySelector('[data-ses-salir]');
     const todas = panel.querySelector('[data-ses-todas]');
@@ -95,11 +100,15 @@
       return data;
     }
 
+    function etiquetaEquipo(s) {
+      const ua = s.user_agent || '';
+      const equipo = /Windows/i.test(ua) ? 'Windows' : /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iOS' : /Macintosh/i.test(ua) ? 'macOS' : /Linux/i.test(ua) ? 'Linux' : 'Navegador';
+      return equipo + (s.modulo ? ' · ' + s.modulo : '');
+    }
+
     function pintarSesiones() {
       lista.innerHTML = sesiones.length ? [...sesiones].sort((a, b) => Number(b.current) - Number(a.current)).map(s => {
-        const ua = s.user_agent || '';
-        const equipo = /Windows/i.test(ua) ? 'Windows' : /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iOS' : /Macintosh/i.test(ua) ? 'macOS' : /Linux/i.test(ua) ? 'Linux' : 'Navegador';
-        return `<div class="qbn-ses-fila"><div><b>${esc(equipo)}${s.modulo ? ' · ' + esc(s.modulo) : ''}</b><small>Inicio ${esc(formato.format(new Date(s.created_at)))} · Lima</small><small>IP ${esc(s.ip_address || 'sin registrar')}</small></div>${s.current ? '<span class="qbn-ses-etiqueta">Sesión actual</span>' : `<button type="button" class="qbn-ses-accion" data-ses-cerrar="${esc(s.id)}">Cerrar sesión</button>`}</div>`;
+        return `<div class="qbn-ses-fila${s.current ? ' qbn-ses-propia' : ''}">${iconoEquipo}<div><b>${esc(etiquetaEquipo(s))}</b><small>${esc(formato.format(new Date(s.created_at)))} · Lima</small><small>IP ${esc(s.ip_address || 'sin registrar')}</small></div>${s.current ? '<span class="qbn-ses-etiqueta">Sesión actual</span>' : `<button type="button" class="qbn-ses-accion" data-ses-cerrar="${esc(s.id)}">Cerrar</button>`}</div>`;
       }).join('') : '<div class="qbn-vacio">No hay sesiones web activas.</div>';
       todas.hidden = !sesiones.some(s => !s.current);
     }
@@ -133,7 +142,7 @@
       estado.textContent = 'Consultando sesiones…';
       try {
         await cargarSesiones();
-        estado.textContent = sesiones.some(s => !s.current) ? '' : 'No hay otras sesiones abiertas.';
+        estado.textContent = sesiones.some(s => !s.current) ? sesiones.length + ' sesiones activas' : 'No hay otras sesiones abiertas.';
       } catch (error) {
         estado.textContent = error.message;
       } finally { ocupado = false; }
@@ -144,11 +153,11 @@
       const accion = e.target.closest('[data-ses-cerrar],[data-ses-todas]');
       if (!accion || ocupado) return;
       const id = accion.dataset.sesCerrar;
-      if (id && !sesiones.some(s => String(s.id) === id && !s.current)) return;
+      const sesion = id && sesiones.find(s => String(s.id) === id && !s.current);
+      if (id && !sesion) return;
       pendiente = { id, boton: accion };
-      confirmacion.querySelector('p').textContent = id
-        ? '¿Cerrar la sesión seleccionada?'
-        : '¿Cerrar todas las demás sesiones web? Tu sesión actual seguirá abierta.';
+      confirmacion.querySelector('strong').textContent = sesion ? 'Cerrar sesión en ' + etiquetaEquipo(sesion) : 'Cerrar las demás sesiones web';
+      confirmar.textContent = sesion ? 'Cerrar sesión' : 'Cerrar las demás';
       confirmacion.hidden = false;
       cancelar.focus();
     });
