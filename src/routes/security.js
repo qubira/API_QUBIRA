@@ -392,9 +392,56 @@ router.get('/sessions', requirePrivileged, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+router.get('/mapa-conexiones', requirePrivileged, async (req, res) => {
+  const dias = req.query.dias === '7' ? 7 : 1;
+  try {
+    await redEmpresa.ensureRedSchema();
+    const [{ rows }, perimetro, redes] = await Promise.all([
+      pool.query(`
+        SELECT s.id, u.username, u.nombre, u.apellidos, s.ip_address, s.user_agent,
+               s.red_id, s.modulo, s.created_at, s.ultima_actividad, s.revoked_reason,
+               s.latitude, s.longitude, s.accuracy, s.location_address,
+               (s.expires_at > NOW()) AS activa,
+               CASE WHEN s.expires_at <= NOW() THEN s.expires_at END AS fin
+        FROM sesiones s
+        JOIN usuarios u ON u.id = s.usuario_id
+        WHERE (s.expires_at > NOW() OR s.expires_at >= NOW() - make_interval(days => $1::int))
+          AND s.user_agent ~* '(Windows NT|Macintosh|X11|CrOS)'
+          AND s.user_agent !~* '(Android|Mobile|iPhone|iPad|Tablet|Windows Phone)'
+        ORDER BY (s.expires_at > NOW()) DESC, s.created_at DESC, s.id DESC
+        LIMIT 1001`, [dias]),
+      perimetroVigente(),
+      redEmpresa.redes(),
+    ]);
+    const sesiones = rows.slice(0, 1000).map(s => {
+      const { user_agent, red_id, latitude, longitude, location_address, accuracy, ip_address, ...sesion } = s;
+      const ip = redEmpresa.normalizarIp(ip_address);
+      const red = redes.find(r => Number(r.id) === Number(red_id))
+        || (ip && redes.find(r => r.activa && redEmpresa.ipCoincide(ip, r.ips)));
+      const lat = Number(latitude), lng = Number(longitude);
+      const tieneGPS = latitude != null && longitude != null && Number.isFinite(lat) && Number.isFinite(lng)
+        && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+      return {
+        ...sesion,
+        ip,
+        red: red?.nombre || null,
+        plataforma: /Windows NT/i.test(user_agent) ? 'Windows' : /Macintosh/i.test(user_agent) ? 'macOS' : /CrOS/i.test(user_agent) ? 'ChromeOS' : 'Linux / Unix',
+        perimetro: !tieneGPS ? 'sin_ubicacion' : !perimetro.puntos || perimetro.puntos.length < 3 ? 'sin_perimetro' : perimetro.dentro(lat, lng) ? 'dentro' : 'fuera',
+        ubicacion: tieneGPS ? { lat, lng, direccion: location_address, precision: accuracy } : null,
+      };
+    });
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ sesiones, perimetro: perimetro.geo?.name || null, limitado: rows.length > 1000, actualizado: new Date().toISOString() });
+  } catch (e) {
+    console.warn('[Mapa de conexiones]', e.message);
+    res.status(500).json({ error: 'No se pudo cargar el mapa de conexiones.' });
+  }
+});
+
 router.delete('/sessions/:id', requirePrivileged, async (req, res) => {
   try {
-    const { rows } = await pool.query('DELETE FROM sesiones WHERE id=$1 RETURNING usuario_id', [req.params.id]);
+    const { rows } = await pool.query(`UPDATE sesiones SET expires_at = NOW(), revoked_reason = 'admin_closed'
+      WHERE id=$1 AND expires_at > NOW() RETURNING usuario_id`, [req.params.id]);
     if (!rows.length) return res.status(404).json({ error: 'No encontrada' });
     await logSecurityEvent({
       userId: req.user.id, path: `/api/security/sessions/${req.params.id}`,
@@ -407,7 +454,8 @@ router.delete('/sessions/:id', requirePrivileged, async (req, res) => {
 /* Cierra TODAS las sesiones activas de un usuario de una sola vez */
 router.delete('/sessions/by-user/:userId', requirePrivileged, async (req, res) => {
   try {
-    const { rows } = await pool.query('DELETE FROM sesiones WHERE usuario_id=$1 RETURNING id', [req.params.userId]);
+    const { rows } = await pool.query(`UPDATE sesiones SET expires_at = NOW(), revoked_reason = 'admin_closed'
+      WHERE usuario_id=$1 AND expires_at > NOW() RETURNING id`, [req.params.userId]);
     await logSecurityEvent({
       userId: req.user.id, path: `/api/security/sessions/by-user/${req.params.userId}`,
       actionType: 'session_revoked', ip: sec.clientIp(req), statusCode: 200,

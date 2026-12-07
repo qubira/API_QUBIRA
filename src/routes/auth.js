@@ -574,7 +574,8 @@ router.post('/logout', requireAuth, async (req, res) => {
   try {
     const token = req.headers.authorization.slice(7);
 
-    await pool.query('DELETE FROM sesiones WHERE token = $1', [token]);
+    await pool.query(`UPDATE sesiones SET expires_at = NOW(), revoked_reason = 'user_closed'
+      WHERE token = $1 AND expires_at > NOW()`, [token]);
 
     await pool.query(
       `INSERT INTO auditoria_usuarios (usuario_id, accion, realizado_por)
