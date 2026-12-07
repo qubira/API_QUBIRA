@@ -302,8 +302,8 @@
       cont.innerHTML = '<div class="qag-pend"><h3>Pendientes de mi agenda</h3>' + (grupos || '<p class="qag-pend-vacio" role="status">Estás al día. No tienes pendientes.</p>') + '</div>';
       cont.scrollTop = posicion;
       function actualizar() {
-        if (opc && typeof opc.onCambio === 'function') opc.onCambio();
-        else pendientes(cont, opc);
+        pendientes(cont, opc);
+        if (opc && typeof opc.onCambio === 'function') opc.onCambio({ soloLista: true });
       }
       cont.onclick = function (e) {
         var b = e.target.closest('[data-qag]');

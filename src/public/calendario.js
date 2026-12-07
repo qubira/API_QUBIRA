@@ -52,7 +52,7 @@
     if (window.qbAgenda) return Promise.resolve(window.qbAgenda);
     if (cargandoGestion) return cargandoGestion;
     cargandoGestion = new Promise((ok, mal) => {
-      const sc = document.createElement('script'); sc.src = API + '/api/public/agenda-gestion.js?v=4'; sc.setAttribute('data-token', claves.join(','));
+      const sc = document.createElement('script'); sc.src = API + '/api/public/agenda-gestion.js?v=5'; sc.setAttribute('data-token', claves.join(','));
       sc.onload = () => window.qbAgenda ? ok(window.qbAgenda) : mal(new Error('sin componente'));
       sc.onerror = () => { sc.remove(); mal(new Error('No se pudo cargar')); };
       document.head.appendChild(sc);
@@ -237,8 +237,9 @@
   function cambio(e) { const k = e.target.dataset.qcF; if (k && k !== 'participante') { st.f[k] = e.target.value; cargar(); } }
   function escribe(e) { if (e.target.dataset.qcF === 'participante') { clearTimeout(tFil); const v = e.target.value; tFil = setTimeout(() => { st.f.participante = v; cargar(); }, 300); } }
 
-  async function cargar() {
+  async function cargar(opciones) {
     const c = document.getElementById('qc-cont'); if (!c) return;
+    const soloLista = opciones?.soloLista === true;
     try {
       const p = new URLSearchParams();
       if (st.modo === 'week' || st.modo === 'weekArea') {
@@ -257,8 +258,10 @@
       if (st.f.tipo) rs = rs.filter(m => (m.meeting_type || '').toLowerCase() === st.f.tipo.toLowerCase());
       st.reuniones = rs; pintarLista(c);
       const pend = document.getElementById('qc-pend');
-      if (pend) mostrarPendientes(pend, cargar);
-    } catch (err) { c.innerHTML = `<div class="card qc-vacio">${esc(err.message || 'No se pudo cargar el calendario')}</div>`; }
+      if (pend && !soloLista) mostrarPendientes(pend, cargar);
+    } catch (err) {
+      if (!soloLista) c.innerHTML = `<div class="card qc-vacio">${esc(err.message || 'No se pudo cargar el calendario')}</div>`;
+    }
   }
 
   function modalidad(m) {
