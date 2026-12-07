@@ -32,6 +32,8 @@
     '.qbn-ses-lista{display:grid;gap:8px;padding:10px 14px;overflow:auto}.qbn-ses-fila{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;border:1px solid #dbe5ef;border-radius:10px}.qbn-ses-fila small{display:block;overflow-wrap:anywhere}.qbn-ses-fila b{display:block}',
     '.qbn-ses-etiqueta{background:#def7ec;color:#075a42;padding:3px 8px;border-radius:12px;font-weight:700;font-size:11px;white-space:nowrap}.qbn-ses-pie{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid #dbe5ef}.qbn-ses-pie span{font-size:12px}',
     '.qbn-ses-accion{border:1px solid #e6a8b4;border-radius:7px;padding:5px 8px;background:#fff0f3;color:#97233c;font-weight:600;font-size:12px;cursor:pointer}.qbn-ses-accion:disabled{opacity:.6;cursor:default}.qbn-ses-accion:focus-visible,.qbn-ses .qbn-cab button:focus-visible{outline:2px solid #4f46e5;outline-offset:2px}',
+    '.qbn-pan.qbn-ses{background:#f5f8fc;color:#172c49;border-color:#d8e4f2;box-shadow:0 12px 30px rgba(19,44,77,.19)}.qbn-ses .qbn-cab{background:#fff;border-color:#d8e4f2;border-radius:14px 14px 0 0}.qbn-ses .qbn-cab button{color:#235597}.qbn-ses-fila{background:#fff}.qbn-ses-fila small{color:#526984}',
+    '.qbn-ses-confirmacion{padding:10px 12px;margin:0 14px 10px;background:#fff;border:1px solid #e8bfca;border-radius:10px}.qbn-ses-confirmacion[hidden]{display:none}.qbn-ses-confirmacion p{margin:0 0 7px;font-size:12px;color:#526984}.qbn-ses-confirmacion div{display:flex;justify-content:flex-end;gap:6px}.qbn-ses-sec{border:1px solid #d8e4f2;border-radius:7px;padding:5px 8px;background:#f3f7fc;color:#29486e;font-weight:600;font-size:12px;cursor:pointer}',
   ].join('');
   var btn, pan, datos = { sin_leer: 0, avisos: [] }, temporizador = null;
   var promCalendario;
@@ -72,13 +74,17 @@
     panel.className = 'qbn-pan qbn-ses';
     panel.hidden = true;
     panel.setAttribute('aria-labelledby', 'qbn-mis-sesiones-titulo');
-    panel.innerHTML = '<header class="qbn-cab"><b id="qbn-mis-sesiones-titulo">Mis sesiones web</b><button type="button" data-ses-salir aria-label="Cerrar panel">✕</button></header><div class="qbn-ses-lista"></div><footer class="qbn-ses-pie"><span role="status"></span><button type="button" class="qbn-ses-accion" data-ses-todas hidden>Cerrar las demás</button></footer>';
+    panel.innerHTML = '<header class="qbn-cab"><b id="qbn-mis-sesiones-titulo">Mis sesiones web</b><button type="button" data-ses-salir aria-label="Cerrar panel">✕</button></header><div class="qbn-ses-lista"></div><section class="qbn-ses-confirmacion" aria-label="Confirmar cierre de sesión" hidden><p></p><div><button type="button" class="qbn-ses-sec" data-ses-cancelar>Cancelar</button><button type="button" class="qbn-ses-accion" data-ses-confirmar>Confirmar cierre</button></div></section><footer class="qbn-ses-pie"><span role="status"></span><button type="button" class="qbn-ses-accion" data-ses-todas hidden>Cerrar las demás</button></footer>';
     const lista = panel.querySelector('.qbn-ses-lista');
     const salir = panel.querySelector('[data-ses-salir]');
     const todas = panel.querySelector('[data-ses-todas]');
     const estado = panel.querySelector('[role="status"]');
+    const confirmacion = panel.querySelector('.qbn-ses-confirmacion');
+    const cancelar = panel.querySelector('[data-ses-cancelar]');
+    const confirmar = panel.querySelector('[data-ses-confirmar]');
     const formato = new Intl.DateTimeFormat('es-PE', { timeZone: 'America/Lima', dateStyle: 'short', timeStyle: 'short' });
     let sesiones = [], ocupado = false;
+    let pendiente = null;
 
     async function pedirSesion(ruta, metodo = 'GET') {
       const credencial = token();
@@ -104,7 +110,14 @@
       pintarSesiones();
     }
 
+    function cancelarCierre(foco) {
+      if (foco && pendiente?.boton.isConnected) pendiente.boton.focus();
+      pendiente = null;
+      confirmacion.hidden = true;
+    }
+
     function cerrarPanel(foco) {
+      cancelarCierre(false);
       panel.hidden = true;
       boton.setAttribute('aria-expanded', 'false');
       if (foco) boton.focus();
@@ -126,14 +139,24 @@
       } finally { ocupado = false; }
     });
     salir.addEventListener('click', () => cerrarPanel(true));
-    panel.addEventListener('click', async e => {
+    cancelar.addEventListener('click', () => cancelarCierre(true));
+    panel.addEventListener('click', e => {
       const accion = e.target.closest('[data-ses-cerrar],[data-ses-todas]');
       if (!accion || ocupado) return;
       const id = accion.dataset.sesCerrar;
       if (id && !sesiones.some(s => String(s.id) === id && !s.current)) return;
-      if (!window.confirm(id ? '¿Cerrar esta otra sesión?' : '¿Cerrar todas las demás sesiones web?')) return;
+      pendiente = { id, boton: accion };
+      confirmacion.querySelector('p').textContent = id
+        ? '¿Cerrar la sesión seleccionada?'
+        : '¿Cerrar todas las demás sesiones web? Tu sesión actual seguirá abierta.';
+      confirmacion.hidden = false;
+      cancelar.focus();
+    });
+    confirmar.addEventListener('click', async () => {
+      if (!pendiente || ocupado) return;
+      const { id } = pendiente;
+      cancelarCierre(false);
       ocupado = true;
-      accion.disabled = true;
       estado.textContent = 'Cerrando sesiones…';
       try {
         const resultado = await pedirSesion(id ? '/' + encodeURIComponent(id) + '/close' : '/close-others', 'POST');
@@ -143,12 +166,17 @@
         if (!panel.hidden) salir.focus();
       } catch (error) {
         estado.textContent = error.message;
-      } finally { ocupado = false; accion.disabled = false; }
+      } finally { ocupado = false; }
     });
     document.addEventListener('click', e => {
       if (!panel.hidden && !panel.contains(e.target) && !boton.contains(e.target)) cerrarPanel(false);
     });
-    panel.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarPanel(true); });
+    panel.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        if (pendiente) cancelarCierre(true);
+        else cerrarPanel(true);
+      }
+    });
     document.body.append(panel, boton);
   }
   function pintar() {

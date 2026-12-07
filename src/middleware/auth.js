@@ -40,7 +40,7 @@ async function requireAuth(req, res, next) {
     const { rows } = await pool.query(
       `SELECT s.id, s.expires_at, s.revoked_reason, s.revoked_by_ip, s.created_at,
               s.ultima_actividad, s.inactividad_min, s.red_id, s.metodo, s.modulo,
-              u.id AS usuario_id, u.username, u.nombre, u.apellidos, u.estado,
+              u.id AS usuario_id, u.username, u.nombre, u.apellidos, u.estado, u.suspendida_en,
               r.nombre AS rol, r.nivel_acceso, u.avatar_color
        FROM sesiones s
        JOIN usuarios u ON u.id = s.usuario_id
@@ -64,6 +64,10 @@ async function requireAuth(req, res, next) {
 
     if (new Date(sesion.expires_at) <= new Date()) {
       return res.status(401).json({ ok: false, error: 'Sesión inválida o expirada' });
+    }
+
+    if (sesion.suspendida_en) {
+      return res.status(403).json({ ok: false, error: 'Cuenta suspendida' });
     }
 
     if (sesion.estado !== 'activo') {

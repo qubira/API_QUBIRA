@@ -333,13 +333,19 @@ router.get('/permissions/:userId/history', requirePrivileged, async (req, res) =
    Suspensión manual — distinta del bloqueo automático temporal.
    ============================================================ */
 router.post('/users/:id/suspend', requirePrivileged, async (req, res) => {
+  const id = Number(req.params.id);
+  const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo.trim() : '';
+  if (!/^[1-9]\d*$/.test(req.params.id) || id > 2147483647) return res.status(400).json({ error: 'Cuenta inválida' });
+  if (id === Number(req.user.id)) return res.status(409).json({ error: 'No puedes suspender tu propia cuenta' });
+  if (!motivo || motivo.length > 500) return res.status(400).json({ error: 'Indica un motivo de hasta 500 caracteres' });
   try {
-    await sec.suspendUser(req.params.id, req.body?.motivo, req.user.id);
+    const resultado = await sec.suspendUser(id, motivo, req.user.id);
+    if (!resultado.suspendida) return res.status(409).json({ error: 'La cuenta ya está suspendida o no está disponible' });
     await logSecurityEvent({
       userId: req.user.id, path: `/api/security/users/${req.params.id}/suspend`,
       actionType: 'account_suspended', ip: sec.clientIp(req), statusCode: 200,
     });
-    res.json({ message: 'Cuenta suspendida' });
+    res.json({ message: 'Cuenta suspendida', cerradas: resultado.cerradas });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -398,17 +404,19 @@ router.get('/mapa-conexiones', requirePrivileged, async (req, res) => {
     await redEmpresa.ensureRedSchema();
     const [{ rows }, perimetro, redes] = await Promise.all([
       pool.query(`
-        SELECT s.id, u.username, u.nombre, u.apellidos, s.ip_address, s.user_agent,
-               s.red_id, s.modulo, s.created_at, s.ultima_actividad, s.revoked_reason,
+        SELECT s.id, s.usuario_id, u.username, u.nombre, u.apellidos, u.suspendida_en, s.ip_address, s.user_agent,
+               s.red_id, s.modulo, s.created_at, s.ultima_actividad,
+               CASE WHEN u.suspendida_en < s.expires_at THEN 'account_suspended' ELSE s.revoked_reason END AS revoked_reason,
                s.latitude, s.longitude, s.accuracy, s.location_address,
-               (s.expires_at > NOW()) AS activa,
-               CASE WHEN s.expires_at <= NOW() THEN s.expires_at END AS fin
+               (s.expires_at > NOW() AND u.suspendida_en IS NULL) AS activa,
+               CASE WHEN u.suspendida_en < s.expires_at THEN u.suspendida_en
+                    WHEN s.expires_at <= NOW() THEN s.expires_at END AS fin
         FROM sesiones s
         JOIN usuarios u ON u.id = s.usuario_id
         WHERE (s.expires_at > NOW() OR s.expires_at >= NOW() - make_interval(days => $1::int))
           AND s.user_agent ~* '(Windows NT|Macintosh|X11|CrOS)'
           AND s.user_agent !~* '(Android|Mobile|iPhone|iPad|Tablet|Windows Phone)'
-        ORDER BY (s.expires_at > NOW()) DESC, s.created_at DESC, s.id DESC
+        ORDER BY activa DESC, s.created_at DESC, s.id DESC
         LIMIT 1001`, [dias]),
       perimetroVigente(),
       redEmpresa.redes(),
@@ -423,6 +431,8 @@ router.get('/mapa-conexiones', requirePrivileged, async (req, res) => {
         && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
       return {
         ...sesion,
+        sesion_actual: String(s.id) === String(req.user.sessionId),
+        cuenta_propia: String(s.usuario_id) === String(req.user.id),
         ip,
         red: red?.nombre || null,
         plataforma: /Windows NT/i.test(user_agent) ? 'Windows' : /Macintosh/i.test(user_agent) ? 'macOS' : /CrOS/i.test(user_agent) ? 'ChromeOS' : 'Linux / Unix',
@@ -439,9 +449,10 @@ router.get('/mapa-conexiones', requirePrivileged, async (req, res) => {
 });
 
 router.delete('/sessions/:id', requirePrivileged, async (req, res) => {
+  if (req.params.id === String(req.user.sessionId)) return res.status(409).json({ error: 'La sesión actual está protegida' });
   try {
     const { rows } = await pool.query(`UPDATE sesiones SET expires_at = NOW(), revoked_reason = 'admin_closed'
-      WHERE id=$1 AND expires_at > NOW() RETURNING usuario_id`, [req.params.id]);
+      WHERE id::text=$1 AND id <> $2 AND expires_at > NOW() RETURNING usuario_id`, [req.params.id, req.user.sessionId]);
     if (!rows.length) return res.status(404).json({ error: 'No encontrada' });
     await logSecurityEvent({
       userId: req.user.id, path: `/api/security/sessions/${req.params.id}`,
@@ -455,7 +466,7 @@ router.delete('/sessions/:id', requirePrivileged, async (req, res) => {
 router.delete('/sessions/by-user/:userId', requirePrivileged, async (req, res) => {
   try {
     const { rows } = await pool.query(`UPDATE sesiones SET expires_at = NOW(), revoked_reason = 'admin_closed'
-      WHERE usuario_id=$1 AND expires_at > NOW() RETURNING id`, [req.params.userId]);
+      WHERE usuario_id=$1 AND id <> $2 AND expires_at > NOW() RETURNING id`, [req.params.userId, req.user.sessionId]);
     await logSecurityEvent({
       userId: req.user.id, path: `/api/security/sessions/by-user/${req.params.userId}`,
       actionType: 'session_revoked', ip: sec.clientIp(req), statusCode: 200,

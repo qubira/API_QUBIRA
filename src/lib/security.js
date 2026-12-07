@@ -431,10 +431,21 @@ async function setGrantedModules(userId, modules, adminId) {
    (bloqueada_hasta): esta no vence sola, la levanta un admin.
    ============================================================ */
 async function suspendUser(userId, motivo, adminId) {
-  await pool.query(
-    'UPDATE usuarios SET suspendida_motivo=$2, suspendida_por=$3, suspendida_en=NOW() WHERE id=$1',
-    [userId, motivo || null, adminId]
-  );
+  const { rows: [resultado] } = await pool.query(`
+    WITH cuenta AS (
+      UPDATE usuarios
+      SET suspendida_motivo = $2, suspendida_por = $3, suspendida_en = NOW()
+      WHERE id = $1 AND id <> $3 AND suspendida_en IS NULL
+      RETURNING id
+    ), cerradas AS (
+      UPDATE sesiones
+      SET expires_at = NOW(), revoked_reason = 'account_suspended'
+      WHERE usuario_id IN (SELECT id FROM cuenta) AND expires_at > NOW()
+      RETURNING id
+    )
+    SELECT EXISTS(SELECT 1 FROM cuenta) AS suspendida, (SELECT COUNT(*)::int FROM cerradas) AS cerradas`,
+    [userId, motivo, adminId]);
+  return resultado;
 }
 async function unsuspendUser(userId) {
   await pool.query(
