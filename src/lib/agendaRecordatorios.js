@@ -1,7 +1,7 @@
 'use strict';
 /* ============================================================
    Recordatorios de actividades agendadas: avisan a cada participante
-   interno 10 y 5 minutos antes de la hora de inicio (hora de Lima).
+   interno 15 y 5 minutos antes de la hora de inicio (hora de Lima).
    No avisan a quien declinó, ni en actividades canceladas o cerradas.
    Cada aviso se registra una sola vez por persona, tipo y horario
    (si la actividad se reprograma, el nuevo horario tiene sus propios avisos).
@@ -38,9 +38,9 @@ async function generar() {
         WHERE m.status <> 'cancelled' AND m.resultado IS NULL
           AND m.meeting_date BETWEEN (SELECT t FROM ahora)::date - 1 AND (SELECT t FROM ahora)::date + 1
           AND (m.meeting_date + m.start_time) > (SELECT t FROM ahora)
-          AND (m.meeting_date + m.start_time) <= (SELECT t FROM ahora) + interval '10 minutes'
+          AND (m.meeting_date + m.start_time) <= (SELECT t FROM ahora) + interval '15 minutes'
       )
-      SELECT p.*, CASE WHEN p.minutos <= 5 THEN '5' ELSE '10' END AS tipo, mp.user_id, u.username,
+      SELECT p.*, CASE WHEN p.minutos <= 5 THEN '5' ELSE '15' END AS tipo, mp.user_id, u.username,
              (mp.rsvp = 'confirmado' OR mp.user_id = p.created_by) AS ve_lugar
       FROM prox p
       JOIN calendar.meeting_participants mp ON mp.meeting_id = p.id AND mp.participant_type = 'internal' AND mp.user_id IS NOT NULL
@@ -48,18 +48,19 @@ async function generar() {
       JOIN public.usuarios u ON u.id = mp.user_id`);
     let n = 0;
     for (const r of rows) {
-      const { rowCount } = await pool.query(
-        'INSERT INTO calendar.recordatorios (meeting_id, user_id, tipo, inicio) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
-        [r.id, r.user_id, r.tipo, r.inicio]);
-      if (!rowCount) continue; // ya se avisó
       const min = Math.max(1, Math.round(Number(r.minutos)));
       const lugar = !r.location ? '' : r.ve_lugar ? ` · ${r.modality === 'virtual' ? 'Link' : 'Lugar'}: ${r.location}` : ' · Aún no confirmas tu asistencia: confírmala para ver el ' + (r.modality === 'virtual' ? 'link' : 'lugar');
-      await N.escribir([r.username], {
-        titulo: `⏰ En ${min} min: "${r.title}"`,
-        texto: `Hoy ${String(r.start_time).slice(0, 5)}–${String(r.end_time).slice(0, 5)} · ${r.modality === 'virtual' ? 'Virtual' : 'Presencial'}${lugar}`,
-        modulo: 'CALENDARIO', tipo: 'agenda_recordatorio', referencia: r.id,
-      });
-      n++;
+      const { rowCount } = await pool.query(`
+        WITH nuevo AS (
+          INSERT INTO calendar.recordatorios (meeting_id, user_id, tipo, inicio)
+          VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING meeting_id
+        )
+        INSERT INTO notif.avisos (usuario, titulo, texto, modulo, tipo, referencia)
+        SELECT lower(trim($5)), left($6,200), left($7,1000), 'CALENDARIO', 'agenda_recordatorio', meeting_id FROM nuevo`,
+        [r.id, r.user_id, r.tipo, r.inicio, r.username,
+          `⏰ En ${min} min: "${r.title}"`,
+          `${String(r.start_time).slice(0, 5)}–${String(r.end_time).slice(0, 5)} · ${r.modality === 'virtual' ? 'Virtual' : 'Presencial'}${lugar}`]);
+      n += rowCount;
     }
     return n;
   } catch (e) { console.warn('[RECORDATORIOS]', e.message); return 0; }

@@ -30,6 +30,25 @@
     '@media (prefers-color-scheme: dark){.qbn-pan{background:#161b2e;color:#e8ebf5;border-color:#2a3150}.qbn-cab{border-color:#2a3150}.qbn-it{border-color:#20263d}.qbn-it:hover{background:#1c2238}.qbn-it.nueva{background:#262352}.qbn-it span{color:#9aa3bf}}',
   ].join('');
   var btn, pan, datos = { sin_leer: 0, avisos: [] }, temporizador = null;
+  var promCalendario;
+  function calendario() {
+    if (window.qbCalendario) return Promise.resolve(window.qbCalendario);
+    if (!promCalendario) promCalendario = new Promise(function (resolve, reject) {
+      var areas = { dst_token: 'DST', rrhh_token: 'RRHH', qs_token: 'SOPORTE', qc_token: 'COMERCIAL', qopp_token: 'OPP', qodacl_token: 'ODACL', ocm_token: 'OCM' };
+      var sc = document.createElement('script');
+      sc.src = API + '/api/public/calendario.js?v=1';
+      sc.dataset.token = CLAVES.join(',');
+      sc.dataset.area = (yo && yo.dataset.area) || areas[CLAVES[0]] || window.QB_PANEL || 'ADG';
+      sc.onload = function () {
+        if (!window.qbCalendario) { sc.remove(); reject(new Error('Calendario no disponible')); return; }
+        window.qbCalendario.actualizarAvisos(datos.avisos);
+        resolve(window.qbCalendario);
+      };
+      sc.onerror = function () { sc.remove(); reject(new Error('No se pudo cargar el calendario')); };
+      document.head.appendChild(sc);
+    }).catch(function (error) { promCalendario = null; throw error; });
+    return promCalendario;
+  }
   function pedir(metodo, ruta) {
     var t = token(); if (!t) return Promise.reject(new Error('sin sesión'));
     return fetch(API + '/api/notificaciones' + ruta, { method: metodo, cache: 'no-store', headers: { Authorization: 'Bearer ' + t } }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
@@ -42,7 +61,15 @@
       return '<div class="qbn-it' + (a.leida ? '' : ' nueva') + '" data-id="' + a.id + '" data-tipo="' + esc(a.tipo || '') + '" data-ref="' + esc(a.referencia || '') + '" role="button" tabindex="0"><b>' + esc(a.titulo) + '</b>' + (a.texto ? '<span>' + esc(a.texto) + '</span>' : '') + '<i>' + esc(hace(a.creada)) + '</i></div>';
     }).join('') : '<div class="qbn-vacio">No tienes notificaciones.</div>';
   }
-  function cargar() { return pedir('GET', '').then(function (j) { datos = j; pintar(); emergentes(); }).catch(function () { /* sin sesión o sin red: se reintenta luego */ }); }
+  function cargar() {
+    return pedir('GET', '').then(function (j) {
+      datos = j;
+      pintar();
+      emergentes();
+      if (window.qbCalendario) window.qbCalendario.actualizarAvisos(datos.avisos);
+      else calendario().catch(function () {});
+    }).catch(function () { /* sin sesión o sin red: se reintenta luego */ });
+  }
   /* Agenda: las alertas de actividades abren su gestión (confirmar, votar una reprogramación, cerrar) */
   var AGENDA = API + '/api/public/agenda-gestion.js?v=3';
   function abrirAgenda(ref) {
@@ -51,7 +78,7 @@
     if (window.qbAgenda) return ir();
     var sc = document.createElement('script'); sc.src = AGENDA; sc.setAttribute('data-token', CLAVES.join(',')); sc.onload = ir; document.head.appendChild(sc);
   }
-  /* Recordatorios (10 y 5 min antes): ventana emergente, una sola vez por aviso */
+  /* Recordatorios (15 y 5 min antes): ventana emergente, una sola vez por aviso */
   var vistos = {};
   try { vistos = JSON.parse(sessionStorage.getItem('qbn_vistos') || '{}'); } catch (e) { vistos = {}; }
   function emergentes() {
@@ -86,6 +113,7 @@
     pan.addEventListener('click', function (e) { leer(e.target.closest('.qbn-it')); });
     pan.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') leer(e.target.closest('.qbn-it')); if (e.key === 'Escape') { pan.hidden = true; btn.focus(); } });
     document.addEventListener('click', function (e) { if (!pan.hidden && !pan.contains(e.target) && !btn.contains(e.target)) pan.hidden = true; });
+    calendario().catch(function () {});
     cargar();
     temporizador = setInterval(cargar, 60000); // también en segundo plano: los recordatorios de agenda no pueden esperar
     document.addEventListener('visibilitychange', function () { if (!document.hidden) cargar(); });
@@ -93,5 +121,7 @@
   // La sesión puede guardarse después de cargar la página (inicio de sesión): se reintenta
   function intentar(n) { montar(); if (!btn && n < 30) setTimeout(function () { intentar(n + 1); }, 2000); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { intentar(0); }); else intentar(0);
-  window.qbNotif = { recargar: cargar };
+  window.qbNotif = { recargar: cargar, calendario: calendario, leer: function (id) {
+    return pedir('POST', '/' + encodeURIComponent(id) + '/leer').then(cargar).catch(function () {});
+  } };
 })();
