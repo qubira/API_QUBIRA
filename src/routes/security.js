@@ -399,7 +399,8 @@ router.get('/sessions', requirePrivileged, async (req, res) => {
 });
 
 router.get('/mapa-conexiones', requirePrivileged, async (req, res) => {
-  const dias = req.query.dias === '7' ? 7 : 1;
+  const periodo = req.query.dias;
+  const dias = periodo === '30' ? 30 : periodo === '7' ? 7 : 1;
   try {
     await redEmpresa.ensureRedSchema();
     const [{ rows }, perimetro, redes] = await Promise.all([
@@ -413,11 +414,13 @@ router.get('/mapa-conexiones', requirePrivileged, async (req, res) => {
                     WHEN s.expires_at <= NOW() THEN s.expires_at END AS fin
         FROM sesiones s
         JOIN usuarios u ON u.id = s.usuario_id
-        WHERE (s.expires_at > NOW() OR s.expires_at >= NOW() - make_interval(days => $1::int))
+        WHERE (s.expires_at > NOW() OR s.expires_at >= CASE WHEN $2::boolean
+            THEN date_trunc('day', NOW() AT TIME ZONE 'America/Lima') AT TIME ZONE 'America/Lima'
+            ELSE NOW() - make_interval(days => $1::int) END)
           AND s.user_agent ~* '(Windows NT|Macintosh|X11|CrOS)'
           AND s.user_agent !~* '(Android|Mobile|iPhone|iPad|Tablet|Windows Phone)'
         ORDER BY activa DESC, s.created_at DESC, s.id DESC
-        LIMIT 1001`, [dias]),
+        LIMIT 1001`, [dias, periodo === 'hoy']),
       perimetroVigente(),
       redEmpresa.redes(),
     ]);
@@ -441,7 +444,8 @@ router.get('/mapa-conexiones', requirePrivileged, async (req, res) => {
       };
     });
     res.set('Cache-Control', 'private, no-store');
-    res.json({ sesiones, perimetro: perimetro.geo?.name || null, limitado: rows.length > 1000, actualizado: new Date().toISOString() });
+    const redes_registradas = redes.map(({ nombre, ips }) => ({ nombre, ips: (ips || []).map(redEmpresa.normalizarIp).filter(Boolean) }));
+    res.json({ sesiones, redes_registradas, perimetro: perimetro.geo?.name || null, limitado: rows.length > 1000, actualizado: new Date().toISOString() });
   } catch (e) {
     console.warn('[Mapa de conexiones]', e.message);
     res.status(500).json({ error: 'No se pudo cargar el mapa de conexiones.' });
