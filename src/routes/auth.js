@@ -600,7 +600,7 @@ router.post('/logout', requireAuth, async (req, res) => {
 router.get('/sessions', requireAuth, async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `SELECT id, ip_address, user_agent, created_at, expires_at
+      `SELECT id, ip_address, user_agent, created_at, expires_at, modulo
        FROM sesiones
        WHERE usuario_id = $1 AND expires_at > NOW()
          -- La app QUBIRA Reporte (canal movil) no cuenta como «otra sesión»
@@ -608,10 +608,33 @@ router.get('/sessions', requireAuth, async (req, res) => {
        ORDER BY created_at DESC`,
       [req.user.id, req.user.sessionId]
     );
-    const sessions = rows.map(s => ({ ...s, current: s.id === req.user.sessionId }));
+    const sessions = rows.map(s => ({ ...s, current: String(s.id) === String(req.user.sessionId) }));
+    res.set('Cache-Control', 'private, no-store');
     res.json({ ok: true, sessions });
   } catch (err) {
     res.status(500).json({ ok: false, error: 'Error al obtener las sesiones' });
+  }
+});
+
+router.post('/sessions/:id/close', requireAuth, async (req, res) => {
+  const { id } = req.params;
+  if (!/^[1-9]\d{0,18}$/.test(id) || BigInt(id) > 9223372036854775807n) {
+    return res.status(400).json({ ok: false, error: 'Sesión inválida' });
+  }
+  if (id === String(req.user.sessionId)) {
+    return res.status(409).json({ ok: false, error: 'La sesión actual está protegida' });
+  }
+  try {
+    const { rowCount } = await pool.query(
+      `UPDATE sesiones SET expires_at = NOW(), revoked_reason = 'user_closed'
+       WHERE usuario_id = $1 AND id::text = $2 AND id <> $3
+         AND expires_at > NOW() AND COALESCE(canal, 'web') <> 'movil'`,
+      [req.user.id, id, req.user.sessionId]
+    );
+    if (!rowCount) return res.status(404).json({ ok: false, error: 'La sesión ya no está disponible' });
+    res.json({ ok: true, closed: rowCount });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: 'Error al cerrar la sesión' });
   }
 });
 

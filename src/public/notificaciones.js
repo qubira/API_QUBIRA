@@ -28,6 +28,10 @@
     '.qbn-pop button{border:0;border-radius:8px;padding:6px 12px;font:600 12.5px system-ui,sans-serif;cursor:pointer;background:#374151;color:#fff}.qbn-pop button[data-ver]{background:#f59e0b;color:#111827}',
     '@keyframes qbnIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion: reduce){.qbn-pop{animation:none}}',
     '@media (prefers-color-scheme: dark){.qbn-pan{background:#161b2e;color:#e8ebf5;border-color:#2a3150}.qbn-cab{border-color:#2a3150}.qbn-it{border-color:#20263d}.qbn-it:hover{background:#1c2238}.qbn-it.nueva{background:#262352}.qbn-it span{color:#9aa3bf}}',
+    '.qbn-ses-btn{right:calc(126px + env(safe-area-inset-right,0px));background:#176077}.qbn-ses-btn:hover,.qbn-ses-btn[aria-expanded="true"]{background:#114958}',
+    '.qbn-ses-lista{display:grid;gap:8px;padding:10px 14px;overflow:auto}.qbn-ses-fila{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;border:1px solid #dbe5ef;border-radius:10px}.qbn-ses-fila small{display:block;overflow-wrap:anywhere}.qbn-ses-fila b{display:block}',
+    '.qbn-ses-etiqueta{background:#def7ec;color:#075a42;padding:3px 8px;border-radius:12px;font-weight:700;font-size:11px;white-space:nowrap}.qbn-ses-pie{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid #dbe5ef}.qbn-ses-pie span{font-size:12px}',
+    '.qbn-ses-accion{border:1px solid #e6a8b4;border-radius:7px;padding:5px 8px;background:#fff0f3;color:#97233c;font-weight:600;font-size:12px;cursor:pointer}.qbn-ses-accion:disabled{opacity:.6;cursor:default}.qbn-ses-accion:focus-visible,.qbn-ses .qbn-cab button:focus-visible{outline:2px solid #4f46e5;outline-offset:2px}',
   ].join('');
   var btn, pan, datos = { sin_leer: 0, avisos: [] }, temporizador = null;
   var promCalendario;
@@ -52,6 +56,100 @@
   function pedir(metodo, ruta) {
     var t = token(); if (!t) return Promise.reject(new Error('sin sesión'));
     return fetch(API + '/api/notificaciones' + ruta, { method: metodo, cache: 'no-store', headers: { Authorization: 'Bearer ' + t } }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+  }
+
+  function montarSesiones() {
+    const boton = document.createElement('button');
+    boton.type = 'button';
+    boton.className = 'qbn-btn qbn-ses-btn';
+    boton.title = 'Mis sesiones';
+    boton.setAttribute('aria-label', boton.title);
+    boton.setAttribute('aria-controls', 'qbn-mis-sesiones');
+    boton.setAttribute('aria-expanded', 'false');
+    boton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/></svg>';
+    const panel = document.createElement('section');
+    panel.id = 'qbn-mis-sesiones';
+    panel.className = 'qbn-pan qbn-ses';
+    panel.hidden = true;
+    panel.setAttribute('aria-labelledby', 'qbn-mis-sesiones-titulo');
+    panel.innerHTML = '<header class="qbn-cab"><b id="qbn-mis-sesiones-titulo">Mis sesiones web</b><button type="button" data-ses-salir aria-label="Cerrar panel">✕</button></header><div class="qbn-ses-lista"></div><footer class="qbn-ses-pie"><span role="status"></span><button type="button" class="qbn-ses-accion" data-ses-todas hidden>Cerrar las demás</button></footer>';
+    const lista = panel.querySelector('.qbn-ses-lista');
+    const salir = panel.querySelector('[data-ses-salir]');
+    const todas = panel.querySelector('[data-ses-todas]');
+    const estado = panel.querySelector('[role="status"]');
+    const formato = new Intl.DateTimeFormat('es-PE', { timeZone: 'America/Lima', dateStyle: 'short', timeStyle: 'short' });
+    let sesiones = [], ocupado = false;
+
+    async function pedirSesion(ruta, metodo = 'GET') {
+      const credencial = token();
+      if (!credencial) throw new Error('Tu sesión ya no está disponible.');
+      const res = await fetch(API + '/api/auth/sessions' + ruta, { method: metodo, cache: 'no-store', headers: { Authorization: 'Bearer ' + credencial } });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'No se pudo completar la solicitud.');
+      return data;
+    }
+
+    function pintarSesiones() {
+      lista.innerHTML = sesiones.length ? [...sesiones].sort((a, b) => Number(b.current) - Number(a.current)).map(s => {
+        const ua = s.user_agent || '';
+        const equipo = /Windows/i.test(ua) ? 'Windows' : /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iOS' : /Macintosh/i.test(ua) ? 'macOS' : /Linux/i.test(ua) ? 'Linux' : 'Navegador';
+        return `<div class="qbn-ses-fila"><div><b>${esc(equipo)}${s.modulo ? ' · ' + esc(s.modulo) : ''}</b><small>Inicio ${esc(formato.format(new Date(s.created_at)))} · Lima</small><small>IP ${esc(s.ip_address || 'sin registrar')}</small></div>${s.current ? '<span class="qbn-ses-etiqueta">Sesión actual</span>' : `<button type="button" class="qbn-ses-accion" data-ses-cerrar="${esc(s.id)}">Cerrar sesión</button>`}</div>`;
+      }).join('') : '<div class="qbn-vacio">No hay sesiones web activas.</div>';
+      todas.hidden = !sesiones.some(s => !s.current);
+    }
+
+    async function cargarSesiones() {
+      const datosSesion = await pedirSesion('');
+      sesiones = datosSesion.sessions;
+      pintarSesiones();
+    }
+
+    function cerrarPanel(foco) {
+      panel.hidden = true;
+      boton.setAttribute('aria-expanded', 'false');
+      if (foco) boton.focus();
+    }
+
+    boton.addEventListener('click', async () => {
+      if (!panel.hidden) return cerrarPanel(true);
+      panel.hidden = false;
+      boton.setAttribute('aria-expanded', 'true');
+      salir.focus();
+      if (ocupado) return;
+      ocupado = true;
+      estado.textContent = 'Consultando sesiones…';
+      try {
+        await cargarSesiones();
+        estado.textContent = sesiones.some(s => !s.current) ? '' : 'No hay otras sesiones abiertas.';
+      } catch (error) {
+        estado.textContent = error.message;
+      } finally { ocupado = false; }
+    });
+    salir.addEventListener('click', () => cerrarPanel(true));
+    panel.addEventListener('click', async e => {
+      const accion = e.target.closest('[data-ses-cerrar],[data-ses-todas]');
+      if (!accion || ocupado) return;
+      const id = accion.dataset.sesCerrar;
+      if (id && !sesiones.some(s => String(s.id) === id && !s.current)) return;
+      if (!window.confirm(id ? '¿Cerrar esta otra sesión?' : '¿Cerrar todas las demás sesiones web?')) return;
+      ocupado = true;
+      accion.disabled = true;
+      estado.textContent = 'Cerrando sesiones…';
+      try {
+        const resultado = await pedirSesion(id ? '/' + encodeURIComponent(id) + '/close' : '/close-others', 'POST');
+        sesiones = sesiones.filter(s => s.current || (id && String(s.id) !== id));
+        pintarSesiones();
+        estado.textContent = resultado.closed === 1 ? 'Sesión cerrada.' : resultado.closed + ' sesiones cerradas.';
+        if (!panel.hidden) salir.focus();
+      } catch (error) {
+        estado.textContent = error.message;
+      } finally { ocupado = false; accion.disabled = false; }
+    });
+    document.addEventListener('click', e => {
+      if (!panel.hidden && !panel.contains(e.target) && !boton.contains(e.target)) cerrarPanel(false);
+    });
+    panel.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarPanel(true); });
+    document.body.append(panel, boton);
   }
   function pintar() {
     var n = btn.querySelector('.qbn-n');
@@ -105,6 +203,7 @@
     pan = document.createElement('div'); pan.className = 'qbn-pan'; pan.hidden = true; pan.setAttribute('role', 'dialog'); pan.setAttribute('aria-label', 'Notificaciones');
     pan.innerHTML = '<div class="qbn-cab"><b>Notificaciones</b><button type="button" data-todas="1">Marcar todas como leídas</button></div><div class="qbn-lista"></div>';
     document.body.appendChild(pan); document.body.appendChild(btn);
+    montarSesiones();
     btn.addEventListener('click', function () { pan.hidden = !pan.hidden; if (!pan.hidden) cargar(); });
     pan.querySelector('[data-todas]').addEventListener('click', function () { pedir('POST', '/leer-todas').then(cargar).catch(function () {}); });
     var leer = function (it) {
