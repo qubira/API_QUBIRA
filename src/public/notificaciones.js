@@ -74,6 +74,8 @@
     boton.setAttribute('aria-expanded', 'false');
     boton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/></svg>';
     const iconoEquipo = '<span class="qbn-ses-icono">' + boton.innerHTML + '</span>';
+    if (CLAVES.includes('ocm_token')) boton.insertAdjacentHTML('beforeend', '<span class="qbn-n" aria-hidden="true" hidden></span>');
+    const contador = boton.querySelector('.qbn-n');
     const panel = document.createElement('section');
     panel.id = 'qbn-mis-sesiones';
     panel.className = 'qbn-pan qbn-ses';
@@ -90,6 +92,7 @@
     const formato = new Intl.DateTimeFormat('es-PE', { timeZone: 'America/Lima', dateStyle: 'short', timeStyle: 'short' });
     let sesiones = [], ocupado = false;
     let pendiente = null;
+    let revision = 0;
 
     async function pedirSesion(ruta, metodo = 'GET') {
       const credencial = token();
@@ -106,7 +109,17 @@
       return equipo + (s.modulo ? ' · ' + s.modulo : '');
     }
 
+    function actualizarContador(listaSesiones) {
+      if (!contador) return;
+      const otras = listaSesiones.filter(s => !s.current).length;
+      contador.hidden = otras === 0;
+      contador.textContent = otras > 99 ? '99+' : otras;
+      boton.setAttribute('aria-label', otras ? boton.title + ': ' + otras + (otras === 1 ? ' otra sesión activa' : ' otras sesiones activas') : boton.title);
+    }
+
     function pintarSesiones() {
+      ++revision;
+      actualizarContador(sesiones);
       lista.innerHTML = sesiones.length ? [...sesiones].sort((a, b) => Number(b.current) - Number(a.current)).map(s => {
         return `<div class="qbn-ses-fila${s.current ? ' qbn-ses-propia' : ''}">${iconoEquipo}<div><b>${esc(etiquetaEquipo(s))}</b><small>${esc(formato.format(new Date(s.created_at)))} · Lima</small><small>IP ${esc(s.ip_address || 'sin registrar')}</small></div>${s.current ? '<span class="qbn-ses-etiqueta">Sesión actual</span>' : `<button type="button" class="qbn-ses-accion" data-ses-cerrar="${esc(s.id)}">Cerrar</button>`}</div>`;
       }).join('') : '<div class="qbn-vacio">No hay sesiones web activas.</div>';
@@ -117,6 +130,15 @@
       const datosSesion = await pedirSesion('');
       sesiones = datosSesion.sessions;
       pintarSesiones();
+    }
+
+    async function consultarContador() {
+      if (!panel.hidden || ocupado || document.hidden || !token()) return;
+      const actual = ++revision;
+      try {
+        const resultado = await pedirSesion('');
+        if (actual === revision && panel.hidden && !ocupado) actualizarContador(resultado.sessions);
+      } catch { /* Se conserva el último conteo confirmado. */ }
     }
 
     function cancelarCierre(foco) {
@@ -187,6 +209,11 @@
       }
     });
     document.body.append(panel, boton);
+    if (contador) {
+      consultarContador();
+      setInterval(consultarContador, 60000);
+      document.addEventListener('visibilitychange', consultarContador);
+    }
   }
   function pintar() {
     var n = btn.querySelector('.qbn-n');
