@@ -15,6 +15,7 @@
    ============================================================ */
 
 const express = require('express');
+const { esIpDelEquipo, invalidarIpEquipo } = require('../lib/ipEquipo');
 const { pool } = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const { getAuthorizedModules } = require('../lib/moduleAccess');
@@ -186,7 +187,7 @@ async function ipExcluida(ip) {
 
 router.post('/event', async (req, res) => {
   try {
-    if (req.ip && await ipExcluida(req.ip)) return res.status(204).end();
+    if (await esIpDelEquipo(req.ip)) return res.status(204).end(); // equipo QUBIRA: no se cuenta
     const { event_type, case_name, label, page, referrer, session_id, utm_source, utm_medium, utm_campaign } = req.body || {};
     if (!EVENT_TYPES.includes(event_type)) {
       return res.status(400).json({ error: 'event_type inválido' });
@@ -300,7 +301,7 @@ router.post('/exclusiones', requireAuth, requirePrivileged, async (req, res) => 
       const r = await pool.query('DELETE FROM analytics.events WHERE ip_address = $1', [ip]);
       borrados = r.rowCount;
     }
-    _excluidas.at = 0;
+    _excluidas.at = 0; invalidarIpEquipo();
     res.json({ ok: true, borrados });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -308,7 +309,7 @@ router.post('/exclusiones', requireAuth, requirePrivileged, async (req, res) => 
 router.delete('/exclusiones/:ip', requireAuth, requirePrivileged, async (req, res) => {
   try {
     await pool.query('DELETE FROM analytics.exclusiones WHERE ip = $1', [req.params.ip]);
-    _excluidas.at = 0;
+    _excluidas.at = 0; invalidarIpEquipo();
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });

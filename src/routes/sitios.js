@@ -12,6 +12,7 @@
    ============================================================ */
 
 const express = require('express');
+const { esIpDelEquipo } = require('../lib/ipEquipo');
 const { pool } = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const { requireModuleAccess } = require('../lib/moduleAccess');
@@ -104,9 +105,11 @@ publico.use((req, res, next) => {
 // Script de seguimiento (ligero, sin cookies de terceros).
 // Con data-anonimo en la etiqueta <script> cuenta visitas sin consentimiento previo:
 // no guarda nada en el navegador (ni localStorage ni sessionStorage), sin visitante ni IP.
+// ?no_track=1 excluye ese navegador (queda «qubira_no_track» en él); ?no_track=0 lo vuelve a contar.
 const SCRIPT = `(function(){try{
 var s=document.currentScript||document.querySelector('script[src*="/api/public/sitios/t.js"]');if(!s||window.__qbSitio)return;window.__qbSitio=1;
 var sitio=s.getAttribute('data-sitio')||(s.src.match(/[?&]s=([a-z0-9-]+)/)||[])[1];if(!sitio)return;
+try{var nt=new URLSearchParams(location.search).get('no_track');if(nt==='1')localStorage.setItem('qubira_no_track','1');if(nt==='0')localStorage.removeItem('qubira_no_track');if(localStorage.getItem('qubira_no_track')==='1')return}catch(e){}
 var claveC=s.getAttribute('data-consentimiento');
 function okC(){try{return !claveC||!!localStorage.getItem(claveC)}catch(e){return false}}
 if(okC())arrancar();else addEventListener('qubira-consent',function(){if(okC())arrancar()});
@@ -155,10 +158,8 @@ publico.post('/e', express.text({ type: '*/*', limit: '8kb' }), async (req, res)
     if (!SITIOS[d.sitio] || !TIPOS.includes(d.tipo)) return;
     await asegurarEsquema();
     const ip = req.ip || null;
-    if (ip) {
-      const { rows } = await pool.query(`SELECT 1 FROM analytics.exclusiones WHERE ip = $1 LIMIT 1`, [ip]).catch(() => ({ rows: [] }));
-      if (rows.length) return;
-    }
+    // Visitas del propio equipo QUBIRA (lista manual o IP con sesión reciente en la plataforma): no se cuentan
+    if (await esIpDelEquipo(ip)) return;
     await pool.query(`INSERT INTO analytics.sitios_eventos (sitio, tipo, ruta, titulo, etiqueta, sesion, visitante, segundos, referrer, pais, idioma, dispositivo, navegador, ip)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
       [d.sitio, d.tipo, corta(d.ruta, 300), corta(d.titulo, 200), corta(d.etiqueta, 120), corta(d.sesion, 60), d.anonimo ? null : corta(d.visitante, 60),
@@ -210,12 +211,17 @@ router.get('/resumen', async (req, res) => {
              (ARRAY_AGG(ruta ORDER BY creado_en DESC) FILTER (WHERE tipo='vista'))[1] salida,
              (ARRAY_AGG(referrer ORDER BY creado_en))[1] referrer, MIN(pais) pais, MIN(dispositivo) dispositivo, MIN(navegador) navegador
       FROM analytics.sitios_eventos ${W} GROUP BY sesion)`;
+    /* Visitas anónimas (sitios con data-anonimo, sin cookies): no traen visitante,
+       así que cada página vista es su propia visita. Para no perderlas, «visitantes»
+       cuenta el visitante o, si no lo hay, la visita; «anonimas» dice cuántas son. */
     const [tot, serie, paginas, origen, paises, dispositivos, navegadores, clics, porSitio, enVivo, sesiones, horas] = await Promise.all([
-      q(`SELECT COUNT(*) FILTER (WHERE tipo='vista') vistas, COUNT(DISTINCT visitante) visitantes, COUNT(DISTINCT sesion) sesiones,
+      q(`SELECT COUNT(*) FILTER (WHERE tipo='vista') vistas, COUNT(DISTINCT COALESCE(visitante, sesion)) visitantes, COUNT(DISTINCT sesion) sesiones,
+           COUNT(DISTINCT sesion) FILTER (WHERE visitante IS NULL) anonimas,
            COALESCE(SUM(segundos),0) segundos, COUNT(*) FILTER (WHERE tipo='clic') clics FROM analytics.sitios_eventos ${W}`),
-      q(`SELECT to_char(${grupo}, '${formato}') AS t, COUNT(*) FILTER (WHERE tipo='vista') vistas, COUNT(DISTINCT visitante) visitantes,
+      q(`SELECT to_char(${grupo}, '${formato}') AS t, COUNT(*) FILTER (WHERE tipo='vista') vistas, COUNT(DISTINCT COALESCE(visitante, sesion)) visitantes,
+           COUNT(DISTINCT sesion) FILTER (WHERE visitante IS NULL) anonimas,
            COALESCE(SUM(segundos),0) segundos, COUNT(*) FILTER (WHERE tipo='clic') clics FROM analytics.sitios_eventos ${W} GROUP BY 1 ORDER BY 1`),
-      q(`SELECT ruta, MAX(titulo) titulo, COUNT(*) FILTER (WHERE tipo='vista') vistas, COUNT(DISTINCT visitante) visitantes, COALESCE(SUM(segundos),0) segundos
+      q(`SELECT ruta, MAX(titulo) titulo, COUNT(*) FILTER (WHERE tipo='vista') vistas, COUNT(DISTINCT COALESCE(visitante, sesion)) visitantes, COALESCE(SUM(segundos),0) segundos
            FROM analytics.sitios_eventos ${W} GROUP BY ruta HAVING COUNT(*) FILTER (WHERE tipo='vista') > 0 ORDER BY 3 DESC LIMIT 15`),
       q(`SELECT CASE WHEN COALESCE(referrer,'') = '' THEN 'Directo'
                      WHEN referrer ~* 'google\\.' THEN 'Google' WHEN referrer ~* 'facebook|fb\\.' THEN 'Facebook'
@@ -224,11 +230,11 @@ router.get('/resumen', async (req, res) => {
                      WHEN referrer ~* 'qubira' THEN 'QUBIRA'
                      ELSE substring(referrer from '://([^/]+)') END AS origen, COUNT(DISTINCT sesion) sesiones
            FROM analytics.sitios_eventos ${W} AND tipo='vista' GROUP BY 1 ORDER BY 2 DESC LIMIT 10`),
-      q(`SELECT pais, COUNT(DISTINCT visitante) visitantes FROM analytics.sitios_eventos ${W} GROUP BY 1 ORDER BY 2 DESC LIMIT 10`),
-      q(`SELECT dispositivo, COUNT(DISTINCT visitante) visitantes FROM analytics.sitios_eventos ${W} GROUP BY 1 ORDER BY 2 DESC`),
-      q(`SELECT navegador, COUNT(DISTINCT visitante) visitantes FROM analytics.sitios_eventos ${W} GROUP BY 1 ORDER BY 2 DESC`),
+      q(`SELECT pais, COUNT(DISTINCT COALESCE(visitante, sesion)) visitantes FROM analytics.sitios_eventos ${W} GROUP BY 1 ORDER BY 2 DESC LIMIT 10`),
+      q(`SELECT dispositivo, COUNT(DISTINCT COALESCE(visitante, sesion)) visitantes FROM analytics.sitios_eventos ${W} GROUP BY 1 ORDER BY 2 DESC`),
+      q(`SELECT navegador, COUNT(DISTINCT COALESCE(visitante, sesion)) visitantes FROM analytics.sitios_eventos ${W} GROUP BY 1 ORDER BY 2 DESC`),
       q(`SELECT etiqueta, COUNT(*) clics FROM analytics.sitios_eventos ${W} AND tipo='clic' GROUP BY 1 ORDER BY 2 DESC LIMIT 12`),
-      q(`SELECT sitio, COUNT(*) FILTER (WHERE tipo='vista') vistas, COUNT(DISTINCT visitante) visitantes, COUNT(DISTINCT sesion) sesiones, COALESCE(SUM(segundos),0) segundos
+      q(`SELECT sitio, COUNT(*) FILTER (WHERE tipo='vista') vistas, COUNT(DISTINCT COALESCE(visitante, sesion)) visitantes, COUNT(DISTINCT sesion) sesiones, COALESCE(SUM(segundos),0) segundos
            FROM analytics.sitios_eventos ${W} GROUP BY sitio ORDER BY 2 DESC`),
       pool.query(`SELECT sitio, COUNT(DISTINCT sesion) n FROM analytics.sitios_eventos WHERE ($1::text IS NULL OR sitio = $1) AND creado_en > NOW() - INTERVAL '5 minutes' GROUP BY sitio`, [sitio]).then(r => r.rows),
       // Sesiones: duración y páginas para rebote y promedio
@@ -240,7 +246,7 @@ router.get('/resumen', async (req, res) => {
       q(`SELECT EXTRACT(HOUR FROM ${L})::int h, COUNT(DISTINCT sesion) sesiones FROM analytics.sitios_eventos ${W} GROUP BY 1 ORDER BY 1`),
     ]);
     const [prev, entradas, salidas, flujos, duraciones, profundidad, recurrentes, calor, recientes, idiomas, cotizador] = await Promise.all([
-      q(`SELECT COUNT(*) FILTER (WHERE tipo='vista') vistas, COUNT(DISTINCT visitante) visitantes, COUNT(DISTINCT sesion) sesiones,
+      q(`SELECT COUNT(*) FILTER (WHERE tipo='vista') vistas, COUNT(DISTINCT COALESCE(visitante, sesion)) visitantes, COUNT(DISTINCT sesion) sesiones,
            COALESCE(SUM(segundos),0) segundos, COUNT(*) FILTER (WHERE tipo='clic') clics FROM analytics.sitios_eventos ${WP}`),
       // Páginas por donde entran y por donde se van (con % de salida sobre sus vistas)
       q(`${SES} SELECT entrada ruta, COUNT(*) visitas, ROUND(100.0 * COUNT(*) FILTER (WHERE paginas <= 1 AND seg < 10) / COUNT(*)) rebote
@@ -258,7 +264,7 @@ router.get('/resumen', async (req, res) => {
                          MIN(seg) orden, COUNT(*) visitas FROM ses GROUP BY 1 ORDER BY 2`),
       q(`${SES} SELECT LEAST(paginas, 6) paginas, COUNT(*) visitas FROM ses GROUP BY 1 ORDER BY 1`),
       // Nuevos vs. que regresan (visitaron antes del periodo o en otra sesión)
-      q(`${SES}, porV AS (SELECT visitante, COUNT(*) visitas FROM ses GROUP BY visitante),
+      q(`${SES}, porV AS (SELECT visitante, COUNT(*) visitas FROM ses WHERE visitante IS NOT NULL GROUP BY visitante),
            antes AS (SELECT DISTINCT visitante FROM analytics.sitios_eventos WHERE ($1::text IS NULL OR sitio = $1)
                      AND creado_en < (SELECT MIN(inicio) FROM ses) AND visitante IN (SELECT visitante FROM porV))
          SELECT COUNT(*) FILTER (WHERE p.visitas = 1 AND a.visitante IS NULL) nuevos,
@@ -273,7 +279,7 @@ router.get('/resumen', async (req, res) => {
            CASE WHEN COALESCE(referrer,'') = '' THEN 'Directo' ELSE substring(referrer from '://(?:www\\.)?([^/]+)') END origen,
            (fin > NOW() - INTERVAL '5 minutes') en_linea
          FROM ses ORDER BY inicio DESC LIMIT 25`),
-      q(`SELECT split_part(COALESCE(idioma, '?'), '-', 1) idioma, COUNT(DISTINCT visitante) visitantes FROM analytics.sitios_eventos ${W} GROUP BY 1 ORDER BY 2 DESC LIMIT 6`),
+      q(`SELECT split_part(COALESCE(idioma, '?'), '-', 1) idioma, COUNT(DISTINCT COALESCE(visitante, sesion)) visitantes FROM analytics.sitios_eventos ${W} GROUP BY 1 ORDER BY 2 DESC LIMIT 6`),
       // Embudo del cotizador (eventos «Cotizador · …»): visitas distintas por paso
       q(`SELECT etiqueta, COUNT(DISTINCT sesion) visitas FROM analytics.sitios_eventos ${W} AND tipo='clic' AND etiqueta LIKE 'Cotizador · %' GROUP BY 1 ORDER BY 1`),
     ]);
