@@ -274,6 +274,9 @@ router.use(requireAuth);
 router.use(requireModuleAccess('OCM', 'ACM'));
 router.use((req, res, next) => asegurarEsquema().then(() => next()).catch(next));
 
+// Clientes TikTok: personas que escriben por mensaje o comentario (tiktok-clientes.js)
+router.use('/clientes', require('./tiktok-clientes').router);
+
 const COLS_PUBLICAS = 'id, open_id, username, display_name, avatar_url, avatar_grande, bio, perfil_url, verificado, scope, conectado_en, ultima_sync, ultimo_error, access_expira, refresh_expira';
 
 router.get('/tiktok/config', (req, res) => {
