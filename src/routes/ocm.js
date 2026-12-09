@@ -130,8 +130,28 @@ function verificarState(state) {
 }
 
 // ─── Llamadas a TikTok ──────────────────────────────────────────────────────
+// TikTok a veces responde 429/5xx (p. ej. 504: su servidor no contestó a tiempo)
+// o la conexión se corta. Son fallas temporales: se reintenta hasta 3 veces
+// con espera creciente antes de darlo por fallido.
+const TT_TEMPORALES = new Set([408, 429, 500, 502, 503, 504]);
+const esperar = ms => new Promise(r => setTimeout(r, ms));
+class ErrorTemporalTikTok extends Error {}
+async function fetchTikTok(url, opciones) {
+  let ultimo;
+  for (let intento = 0; intento < 3; intento++) {
+    if (intento) await esperar(intento * 2000);
+    try {
+      const res = await fetch(url, { ...opciones, signal: AbortSignal.timeout(25000) });
+      if (!TT_TEMPORALES.has(res.status)) return res;
+      ultimo = new ErrorTemporalTikTok(`TikTok no respondió a tiempo (${res.status})`);
+    } catch (e) {
+      ultimo = new ErrorTemporalTikTok(`No se pudo conectar con TikTok (${e.name === 'TimeoutError' ? 'tiempo agotado' : e.message})`);
+    }
+  }
+  throw ultimo;
+}
 async function pedirToken(params) {
-  const res = await fetch(`${TT_API}/oauth/token/`, {
+  const res = await fetchTikTok(`${TT_API}/oauth/token/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_key: process.env.TIKTOK_CLIENT_KEY, client_secret: process.env.TIKTOK_CLIENT_SECRET, ...params }),
@@ -141,7 +161,7 @@ async function pedirToken(params) {
   return data;
 }
 async function tiktok(ruta, token, { metodo = 'GET', cuerpo } = {}) {
-  const res = await fetch(`${TT_API}${ruta}`, {
+  const res = await fetchTikTok(`${TT_API}${ruta}`, {
     method: metodo,
     headers: { Authorization: `Bearer ${token}`, ...(cuerpo ? { 'Content-Type': 'application/json' } : {}) },
     body: cuerpo ? JSON.stringify(cuerpo) : undefined,
@@ -206,9 +226,13 @@ async function sincronizar(cuenta) {
     await fotoDiaria(cuenta.id);
     await fotoHora(cuenta.id, u);
     await guardarPortadas(cuenta.id);
+    await pool.query('UPDATE ocm.tiktok_cuentas SET ultimo_error=NULL WHERE id=$1', [cuenta.id]); // terminó completa
     return { ok: true };
   } catch (e) {
-    await pool.query('UPDATE ocm.tiktok_cuentas SET ultimo_error=$1 WHERE id=$2', [String(e.message).slice(0, 500), cuenta.id]).catch(() => {});
+    const msg = e instanceof ErrorTemporalTikTok
+      ? `${e.message} tras 3 intentos. Es una falla temporal de TikTok: se volverá a intentar en la próxima sincronización automática y los datos mostrados son los de la última sincronización correcta.`
+      : e.message;
+    await pool.query('UPDATE ocm.tiktok_cuentas SET ultimo_error=$1 WHERE id=$2', [String(msg).slice(0, 500), cuenta.id]).catch(() => {});
     return { ok: false, error: e.message };
   }
 }
