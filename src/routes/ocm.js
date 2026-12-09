@@ -331,16 +331,17 @@ router.get('/tiktok/resumen', async (req, res) => {
     const { rows: cuentas } = await pool.query(`SELECT ${COLS_PUBLICAS} FROM ocm.tiktok_cuentas ORDER BY conectado_en`);
     const cuenta = cuentas[0] || null;
     if (!cuenta) return res.json({ cuenta: null, historial: [], videos: [] });
-    const dias = Math.min(Math.max(parseInt(req.query.dias, 10) || 90, 7), 365);
+    const dias = req.query.dias === 'todos' ? null : Math.min(Math.max(parseInt(req.query.dias, 10) || 90, 7), 365);
     const [{ rows: historial }, { rows: videos }, { rows: diario }] = await Promise.all([
       pool.query(`SELECT to_char(fecha,'YYYY-MM-DD') AS fecha, seguidores, seguidos, likes, videos FROM ocm.tiktok_metricas_diarias
-                  WHERE cuenta_id=$1 AND fecha >= CURRENT_DATE - $2::int ORDER BY fecha`, [cuenta.id, dias]),
+                  WHERE cuenta_id=$1 AND ($2::int IS NULL OR fecha >= CURRENT_DATE - $2::int) ORDER BY fecha`, [cuenta.id, dias]),
       pool.query(`SELECT video_id, titulo, COALESCE(portada_cloud, portada) AS portada, enlace, duracion, publicado_en, vistas, likes, comentarios, compartidos,
                          descripcion, alto, ancho, embed, actualizado
                   FROM ocm.tiktok_videos WHERE cuenta_id=$1 AND COALESCE(oculto, false) = false AND eliminado_en IS NULL ORDER BY publicado_en DESC NULLS LAST`, [cuenta.id]),
       pool.query(`SELECT d.video_id, to_char(d.fecha,'YYYY-MM-DD') AS fecha, d.vistas, d.likes, d.comentarios, d.compartidos
                   FROM ocm.tiktok_video_diario d JOIN ocm.tiktok_videos v ON v.video_id = d.video_id
-                  WHERE v.cuenta_id=$1 AND COALESCE(v.oculto, false) = false AND v.eliminado_en IS NULL AND d.fecha >= CURRENT_DATE - $2::int ORDER BY d.fecha`, [cuenta.id, dias]),
+                  WHERE v.cuenta_id=$1 AND COALESCE(v.oculto, false) = false AND v.eliminado_en IS NULL
+                    AND ($2::int IS NULL OR d.fecha >= CURRENT_DATE - $2::int) ORDER BY d.fecha`, [cuenta.id, dias]),
     ]);
     res.json({ cuenta, historial, videos, diario });
   } catch (e) { res.status(500).json({ error: e.message }); }

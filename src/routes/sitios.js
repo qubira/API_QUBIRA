@@ -182,6 +182,12 @@ router.get('/resumen', async (req, res) => {
     const sitio = req.query.sitio && SITIOS[req.query.sitio] ? req.query.sitio : null;
     const rango = String(req.query.rango || '30');
     const fecha = /^\d{4}-\d{2}-\d{2}$/.test(req.query.fecha || '') ? req.query.fecha : null;
+    const calendario = rango === 'calendario';
+    const mes = req.query.mes || '';
+    const anio = req.query.anio || '';
+    if (calendario && ((mes && !/^(0[1-9]|1[0-2])$/.test(mes)) || (anio && !/^[1-9]\d{3}$/.test(anio)))) {
+      return res.status(400).json({ error: 'Mes o año inválido.' });
+    }
     const L = `(creado_en AT TIME ZONE 'America/Lima')`;
     let filtro, grupo, formato, filtroPrev;
     if (rango === 'hoy' || rango === 'dia') {
@@ -192,6 +198,12 @@ router.get('/resumen', async (req, res) => {
         ? `${L}::date = ${dia} - 1 AND ${L}::time <= (NOW() AT TIME ZONE 'America/Lima')::time`
         : `${L}::date = ${dia} - 1`;
       grupo = `date_trunc('hour', ${L})`; formato = 'HH24:00';
+    } else if (calendario) {
+      const porMes = `($2::int IS NULL OR EXTRACT(MONTH FROM ${L}) = $2::int)`;
+      filtro = `${porMes} AND ($3::int IS NULL OR EXTRACT(YEAR FROM ${L}) = $3::int)`;
+      filtroPrev = `${porMes} AND EXTRACT(YEAR FROM ${L}) = $3::int - 1`;
+      grupo = `date_trunc('${mes ? 'day' : 'month'}', ${L})`;
+      formato = mes ? 'YYYY-MM-DD' : 'YYYY-MM';
     } else {
       const dias = Math.min(Math.max(parseInt(rango, 10) || 30, 1), 366);
       filtro = `creado_en >= NOW() - INTERVAL '${dias} days'`;
@@ -200,6 +212,7 @@ router.get('/resumen', async (req, res) => {
       formato = dias > 120 ? 'YYYY-MM' : 'YYYY-MM-DD';
     }
     const params = [sitio]; if (rango === 'dia' && fecha) params.push(fecha);
+    if (calendario) params.push(mes ? Number(mes) : null, anio ? Number(anio) : null);
     const W = `WHERE ($1::text IS NULL OR sitio = $1) AND ${filtro}`;
     const q = (sql) => pool.query(sql, params).then(r => r.rows);
     const WP = `WHERE ($1::text IS NULL OR sitio = $1) AND ${filtroPrev}`;
@@ -283,7 +296,11 @@ router.get('/resumen', async (req, res) => {
       // Embudo del cotizador (eventos «Cotizador · …»): visitas distintas por paso
       q(`SELECT etiqueta, COUNT(DISTINCT sesion) visitas FROM analytics.sitios_eventos ${W} AND tipo='clic' AND etiqueta LIKE 'Cotizador · %' GROUP BY 1 ORDER BY 1`),
     ]);
-    res.json({ cotizador, prev: prev[0], entradas, salidas, flujos, duraciones, profundidad, recurrentes: recurrentes[0], calor, recientes, idiomas,
+    const anios = calendario ? (await pool.query(
+      `SELECT DISTINCT EXTRACT(YEAR FROM ${L})::int AS anio FROM analytics.sitios_eventos WHERE ($1::text IS NULL OR sitio = $1) ORDER BY 1 DESC`,
+      [sitio]
+    )).rows.map(r => r.anio) : [];
+    res.json({ cotizador, prev: calendario && !anio ? null : prev[0], entradas, salidas, flujos, duraciones, profundidad, recurrentes: recurrentes[0], calor, recientes, idiomas, anios,
       sitios: SITIOS, sitio, rango, fecha, total: tot[0], sesion: sesiones[0], serie, paginas, origen, paises, dispositivos, navegadores, clics, porSitio, enVivo, horas });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
