@@ -108,6 +108,11 @@ router.post('/:id/postular', (req, res) => {
       if (!req.file) {
         return res.status(400).json({ ok: false, error: 'Debes adjuntar tu CV' });
       }
+      // Consentimiento explícito para tratar los datos de la postulación (Ley 29733)
+      if (!['1', 'true', 'on', 'si'].includes(String(req.body.acepta_privacidad || '').toLowerCase())) {
+        return res.status(400).json({ ok: false, error: 'Debes aceptar la Política de Privacidad para postular' });
+      }
+      const politica = String(req.body.politica_version || '').trim().slice(0, 40) || null;
 
       const { rows: vacRows } = await pool.query(`SELECT v.id FROM rrhh.vacantes v WHERE v.id = $1 AND ${OPEN_CLAUSE}`, [id]);
       if (!vacRows.length) return res.status(404).json({ ok: false, error: 'Esta oferta ya no está disponible' });
@@ -133,9 +138,10 @@ router.post('/:id/postular', (req, res) => {
         const candidatoId = uid();
         await client.query(
           `INSERT INTO rrhh.candidatos
-             (id, job_posting_id, nombre, apellido, email, telefono, etapa, fecha_postulacion, origen, cv_url, cv_nombre_archivo)
-           VALUES ($1,$2,$3,$4,$5,$6,'Postulado',$7,'publico',$8,$9)`,
-          [candidatoId, id, nombre, apellido, email, telefono, new Date().toISOString().slice(0, 10), cvResult.secure_url, req.file.originalname]
+             (id, job_posting_id, nombre, apellido, email, telefono, etapa, fecha_postulacion, origen, cv_url, cv_nombre_archivo,
+              consentimiento_fecha, consentimiento_politica)
+           VALUES ($1,$2,$3,$4,$5,$6,'Postulado',$7,'publico',$8,$9,NOW(),$10)`,
+          [candidatoId, id, nombre, apellido, email, telefono, new Date().toISOString().slice(0, 10), cvResult.secure_url, req.file.originalname, politica]
         );
         for (const p of preguntas) {
           await client.query(

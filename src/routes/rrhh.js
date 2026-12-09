@@ -186,6 +186,10 @@ function ensureSchema() {
       ALTER TABLE rrhh.candidatos ADD COLUMN IF NOT EXISTS cv_url TEXT;
       ALTER TABLE rrhh.candidatos ADD COLUMN IF NOT EXISTS cv_nombre_archivo TEXT;
       ALTER TABLE rrhh.candidatos ADD COLUMN IF NOT EXISTS origen TEXT;
+      /* Consentimiento del postulante (Ley 29733): cuándo aceptó y qué versión
+         de la política de privacidad vio. Se registra en el servidor al postular. */
+      ALTER TABLE rrhh.candidatos ADD COLUMN IF NOT EXISTS consentimiento_fecha TIMESTAMPTZ;
+      ALTER TABLE rrhh.candidatos ADD COLUMN IF NOT EXISTS consentimiento_politica TEXT;
 
       /* Preguntas de filtro que RRHH define por oferta, y que la bolsa de
          trabajo pública le hace al postulante antes de dejarlo enviar su

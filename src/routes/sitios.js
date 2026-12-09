@@ -101,7 +101,9 @@ publico.use((req, res, next) => {
   next();
 });
 
-// Script de seguimiento (ligero, sin cookies de terceros)
+// Script de seguimiento (ligero, sin cookies de terceros).
+// Con data-anonimo en la etiqueta <script> cuenta visitas sin consentimiento previo:
+// no guarda nada en el navegador (ni localStorage ni sessionStorage), sin visitante ni IP.
 const SCRIPT = `(function(){try{
 var s=document.currentScript||document.querySelector('script[src*="/api/public/sitios/t.js"]');if(!s||window.__qbSitio)return;window.__qbSitio=1;
 var sitio=s.getAttribute('data-sitio')||(s.src.match(/[?&]s=([a-z0-9-]+)/)||[])[1];if(!sitio)return;
@@ -109,7 +111,7 @@ var claveC=s.getAttribute('data-consentimiento');
 function okC(){try{return !claveC||!!localStorage.getItem(claveC)}catch(e){return false}}
 if(okC())arrancar();else addEventListener('qubira-consent',function(){if(okC())arrancar()});
 function arrancar(){if(window.__qbArr)return;window.__qbArr=1;
-var anon=false;try{if(claveC){var dc=JSON.parse(localStorage.getItem(claveC)||'null');anon=!!(dc&&dc.tipo==='necesarias')}}catch(e){}
+var anon=s.hasAttribute('data-anonimo');try{if(!anon&&claveC){var dc=JSON.parse(localStorage.getItem(claveC)||'null');anon=!!(dc&&dc.tipo==='necesarias')}}catch(e){}
 var api=s.src.replace(/\\/t\\.js.*$/,'')+'/e';
 function id(){return Math.random().toString(36).slice(2)+Date.now().toString(36)}
 var vis=null,ses,ss;
